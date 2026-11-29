@@ -31,6 +31,7 @@ fighting the Plex UI. It replaces the old WinForms
 - Filter by title, genre, year range, or unwatched, or jump to a starting letter. Sort by title, year, date added, release date, rating, or last watched.
 - **Not in any playlist** shows only titles you haven't put in a playlist yet.
 - Drill into shows → seasons → episodes, and artists → albums → tracks.
+- **📁 Folders** (switch next to the filters): browse a library by its folders on disk, like Plex's "By Folder" view. Click a folder to open it, use the path at the top to go back, and filter the current folder by name. Titles work as usual (side panel, ticking, quick add, mark watched). **Select everything in this folder** ticks every title in the folder and its subfolders (up to 5,000).
 - Click a title to see its details, and tick or untick playlists (any account) and collections (admin) in the side panel.
 - Tick several titles to add them anywhere at once, or pick a **Quick add** playlist and use the **+** button on each title.
 - **Add to playlists** lets you tick any number of playlists (or collections), plus a new one, and adds to all of them in one go.

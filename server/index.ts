@@ -514,6 +514,51 @@ acctRouter.get('/libraries/:sec/items', async (req, res) => {
   res.json({ total: Number(mc.totalSize ?? mc.size ?? items.length), start, items });
 });
 
+// --- browse by folder (Plex's own folder view of a library)
+
+const folderId = (key: unknown) => /[?&]parent=(\d+)/.exec(String(key ?? ''))?.[1];
+async function folderPage(p: Pms, sec: string, parent?: string) {
+  const { items } = await p.getAll(`/library/sections/${sec}/folder`, parent ? { parent } : {});
+  const folders: { id: string; title: string }[] = [];
+  const titles: ReturnType<typeof normItem>[] = [];
+  for (const m of items) {
+    if (m.ratingKey) titles.push(normItem(m));
+    else {
+      const id = folderId(m.key);
+      if (id) folders.push({ id, title: String(m.title ?? '') });
+    }
+  }
+  return { folders, items: titles };
+}
+
+acctRouter.get('/libraries/:sec/folder', async (req, res) => {
+  const parent = req.query.parent ? String(req.query.parent) : undefined;
+  if (parent && !/^\d+$/.test(parent)) throw new PlexError(400, 'Bad folder');
+  res.json(await folderPage(pms(res), String(req.params.sec), parent));
+});
+
+/** Every title in a folder and its subfolders (for "select everything in this folder"). */
+acctRouter.get('/libraries/:sec/folder/all', async (req, res) => {
+  const p = pms(res);
+  const sec = String(req.params.sec);
+  const parent = req.query.parent ? String(req.query.parent) : undefined;
+  if (parent && !/^\d+$/.test(parent)) throw new PlexError(400, 'Bad folder');
+  const LIMIT = 5000;
+  const out: ReturnType<typeof normItem>[] = [];
+  let queue: (string | undefined)[] = [parent];
+  let folders = 0;
+  while (queue.length && out.length < LIMIT) {
+    const pages = await mapLimit(queue, 6, (id) => folderPage(p, sec, id));
+    queue = [];
+    for (const pg of pages) {
+      out.push(...pg.items);
+      folders += pg.folders.length;
+      queue.push(...pg.folders.map((f) => f.id));
+    }
+  }
+  res.json({ items: out.slice(0, LIMIT), truncated: out.length >= LIMIT, folders });
+});
+
 acctRouter.get('/libraries/:sec/genres', async (req, res) => {
   const p = pms(res);
   const type = SECTION_ITEM_TYPE[await sectionType(p, String(req.params.sec))] ?? 1;

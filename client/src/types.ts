@@ -38,6 +38,11 @@ export interface Item {
   lastViewedAt?: number;
 }
 
+export interface FolderPage {
+  folders: { id: string; title: string }[];
+  items: Item[];
+}
+
 export interface WatchedItem extends Item {
   viewedAt: number;
   deleted?: boolean;

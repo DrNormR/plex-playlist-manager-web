@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errMsg } from '../api';
 import { useApp, useCanManageLibrary } from '../ctx';
-import type { Item, Library } from '../types';
+import type { FolderPage, Item, Library } from '../types';
 import { Thumb } from '../components/Thumb';
 import { TitlePanel } from '../components/TitlePanel';
 import { TargetPicker } from '../components/TargetPicker';
@@ -63,6 +63,15 @@ export function LibraryPage() {
   const [trail, setTrail] = useState<Item[]>([]);
   const [children, setChildren] = useState<Item[] | null>(null);
 
+  // browse by folder
+  const [mode, setMode] = useState<'titles' | 'folders'>(() => (localStorage.getItem('ppm.libmode') === 'folders' ? 'folders' : 'titles'));
+  const [folderPath, setFolderPath] = useState<{ id: string; title: string }[]>([]);
+  const [folder, setFolder] = useState<FolderPage | null>(null);
+  const [folderError, setFolderError] = useState('');
+  const [folderQ, setFolderQ] = useState('');
+  const folders = mode === 'folders';
+  const folderId = folderPath[folderPath.length - 1]?.id;
+
   const [focus, setFocus] = useState<Item | null>(null);
   const [picked, setPicked] = useState<Map<string, Item>>(new Map());
   const [adding, setAdding] = useState<Item[] | null>(null);
@@ -101,6 +110,7 @@ export function LibraryPage() {
     setFilters(NO_FILTERS);
     setQInput('');
     setTrail([]);
+    setFolderPath([]);
     setFocus(null);
     setPicked(new Map());
     api.genres(acctId, sec).then(setGenres, () => setGenres([]));
@@ -183,7 +193,39 @@ export function LibraryPage() {
     setFocus(i);
   };
 
-  const baseList = trail.length ? (children ?? []) : items;
+  // ---- folders
+  useEffect(() => {
+    if (!folders || !sec) return;
+    let live = true;
+    setFolder(null);
+    setFolderError('');
+    setFolderQ('');
+    api.folder(acctId, sec, folderId).then(
+      (f) => live && setFolder(f),
+      (e) => live && setFolderError(errMsg(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [folders, sec, folderId, acctId]);
+
+  const changeMode = (m: 'titles' | 'folders') => {
+    setMode(m);
+    localStorage.setItem('ppm.libmode', m);
+    setPicked(new Map());
+  };
+  const openFolder = (f: { id: string; title: string }) => setFolderPath((p) => [...p, f]);
+  const fq = folderQ.trim().toLowerCase();
+  const shownFolders = (folder?.folders ?? []).filter((f) => !fq || f.title.toLowerCase().includes(fq));
+  const selectWholeFolder = async () => {
+    const r = await busy('Finding every title in this folder…', () => api.folderAll(acctId, sec, folderId));
+    if (!r) return;
+    setPicked(new Map(r.items.map((i) => [i.ratingKey, i])));
+    const where = folderPath.length ? `“${folderPath[folderPath.length - 1].title}”` : (lib?.title ?? 'the library');
+    notify(`Selected ${plural(r.items.length, 'title')} from ${where}${r.folders ? ` and ${plural(r.folders, 'subfolder')}` : ''}${r.truncated ? ' (stopped at 5,000)' : ''}`, 'ok');
+  };
+
+  const baseList = folders ? (folder?.items ?? []).filter((i) => !fq || i.title.toLowerCase().includes(fq)) : trail.length ? (children ?? []) : items;
   const shown = notInPlaylist && inPlaylists ? baseList.filter((i) => !inPlaylists.has(i.ratingKey)) : baseList;
 
   // ---- actions
@@ -224,6 +266,7 @@ export function LibraryPage() {
       l.map((x) => (keys.has(x.ratingKey) ? { ...x, viewCount: watched ? 1 : 0, viewedLeafCount: watched ? x.leafCount : 0 } : x));
     setItems(patch);
     setChildren((c) => (c ? patch(c) : c));
+    setFolder((f) => (f ? { ...f, items: patch(f.items) } : f));
     notify(`Marked ${plural(list.length, 'title')} ${watched ? 'watched' : 'unwatched'} for ${acct!.name}`, 'ok');
   };
 
@@ -258,7 +301,32 @@ export function LibraryPage() {
 
       <main className="main">
         <div className="lib-toolbar">
-          {trail.length > 0 ? (
+          <div className="seg" title="Browse by title, or by the folders on disk">
+            <button className={!folders ? 'on' : ''} onClick={() => changeMode('titles')}>Titles</button>
+            <button className={folders ? 'on' : ''} onClick={() => changeMode('folders')}>📁 Folders</button>
+          </div>
+          {folders ? (
+            <>
+              <div className="crumbs">
+                {folderPath.length ? (
+                  <button className="link" onClick={() => setFolderPath([])}>{lib?.title ?? 'Library'}</button>
+                ) : (
+                  <strong>{lib?.title ?? 'Library'}</strong>
+                )}
+                {folderPath.map((f, n) => (
+                  <span key={f.id}>
+                    {' › '}
+                    {n === folderPath.length - 1 ? (
+                      <strong>{f.title}</strong>
+                    ) : (
+                      <button className="link" onClick={() => setFolderPath(folderPath.slice(0, n + 1))}>{f.title}</button>
+                    )}
+                  </span>
+                ))}
+              </div>
+              <input className="filter lib-search" placeholder="Filter this folder…" value={folderQ} onChange={(e) => setFolderQ(e.target.value)} />
+            </>
+          ) : trail.length > 0 ? (
             <div className="crumbs">
               <button className="link" onClick={() => setTrail([])}>{lib?.title ?? 'Library'}</button>
               {trail.map((t, n) => (
@@ -301,7 +369,7 @@ export function LibraryPage() {
           <label className="small nowrap" title={index ? '' : 'Scanning playlists…'}>
             <input type="checkbox" checked={notInPlaylist} disabled={!index} onChange={(e) => setNotInPlaylist(e.target.checked)} /> Not in any playlist
           </label>
-          {filtered && !trail.length && (
+          {filtered && !trail.length && !folders && (
             <button className="link" onClick={() => (setFilters({ ...NO_FILTERS, sort: filters.sort, dir: filters.dir }), setQInput(''))}>Clear filters</button>
           )}
           <span className="spacer" />
@@ -316,7 +384,7 @@ export function LibraryPage() {
           </div>
         </div>
 
-        {!trail.length && letters.length > 1 && filters.sort === 'title' && (
+        {!folders && !trail.length && letters.length > 1 && filters.sort === 'title' && (
           <div className="letters">
             {letters.map((l) => (
               <button
@@ -333,13 +401,20 @@ export function LibraryPage() {
 
         <div className="lib-actions">
           <span className="muted small">
-            {trail.length
+            {folders
+              ? folder ? [shownFolders.length ? plural(shownFolders.length, 'folder') : '', shown.length || !shownFolders.length ? plural(shown.length, 'title') : ''].filter(Boolean).join(' · ') : 'Loading…'
+              : trail.length
               ? children ? plural(shown.length, 'item') : 'Loading…'
               : `${notInPlaylist ? `${shown.length.toLocaleString()} of ${items.length.toLocaleString()} loaded` : `${items.length.toLocaleString()} of ${total.toLocaleString()}`}`}
           </span>
           <button className="link" onClick={() => setPicked(new Map(shown.filter((i) => i.type !== 'collection').map((i) => [i.ratingKey, i])))} disabled={!shown.length}>
             Select all shown
           </button>
+          {folders && folder && folder.folders.length > 0 && (
+            <button className="link" onClick={selectWholeFolder} title="Every title in this folder and all its subfolders">
+              Select everything in this folder
+            </button>
+          )}
           {picked.size > 0 && <button className="link" onClick={() => setPicked(new Map())}>Clear ({picked.size})</button>}
           <button className="primary" disabled={!picked.size} onClick={() => setAdding([...picked.values()])}>
             Add {picked.size || ''} to playlist / collection…
@@ -370,9 +445,24 @@ export function LibraryPage() {
           </label>
         </div>
 
-        {listError && <div className="banner error">{listError}</div>}
+        {listError && !folders && <div className="banner error">{listError}</div>}
+        {folders && folderError && <div className="banner error">{folderError}</div>}
 
         <div className={view === 'grid' ? 'lib-grid' : 'lib-list'}>
+          {folders && folderPath.length > 0 && !fq && (
+            <div className={`folder-row up ${view}`} onClick={() => setFolderPath(folderPath.slice(0, -1))} title="Up one folder">
+              <span className="folder-icon">↰</span>
+              <span className="grow">..</span>
+            </div>
+          )}
+          {folders &&
+            shownFolders.map((f) => (
+              <div key={f.id} className={`folder-row ${view}`} onClick={() => openFolder(f)} title={`Open ${f.title}`}>
+                <span className="folder-icon">📁</span>
+                <span className="grow ellipsis">{f.title}</span>
+                <span className="drill">›</span>
+              </div>
+            ))}
           {shown.map((i) =>
             view === 'grid' ? (
               <GridCard key={i.ratingKey} item={i} acctId={acctId} focused={focus?.ratingKey === i.ratingKey} picked={picked.has(i.ratingKey)}
@@ -382,7 +472,10 @@ export function LibraryPage() {
                 onFocus={() => setFocus(i)} onPick={() => togglePick(i)} onDrill={() => drill(i)} quick={quick} onQuick={() => quickAdd(i)} />
             ),
           )}
-          {!trail.length && <div ref={sentinel} className="sentinel">{loading ? 'Loading…' : hasMore ? '' : items.length ? '' : 'No titles match.'}</div>}
+          {folders && folder && !shown.length && !shownFolders.length && (
+            <div className="empty-state">{fq ? 'Nothing matches.' : 'This folder has no titles Plex recognises.'}</div>
+          )}
+          {!folders && !trail.length && <div ref={sentinel} className="sentinel">{loading ? 'Loading…' : hasMore ? '' : items.length ? '' : 'No titles match.'}</div>}
           {trail.length > 0 && children && !shown.length && <div className="empty-state">Nothing here.</div>}
         </div>
       </main>
@@ -401,6 +494,7 @@ export function LibraryPage() {
               };
               setItems(swap);
               setChildren((c) => (c ? swap(c) : c));
+              setFolder((f) => (f ? { ...f, items: swap(f.items) } : f));
               setPicked((pk) => {
                 const n = new Map(pk);
                 n.delete(old);
@@ -412,6 +506,7 @@ export function LibraryPage() {
               const patch = (l: Item[]) => l.map((x) => (x.ratingKey === fresh.ratingKey ? { ...x, title: fresh.title, displayTitle: fresh.displayTitle, year: fresh.year, thumb: fresh.thumb, art: fresh.art, viewCount: fresh.viewCount, viewedLeafCount: fresh.viewedLeafCount } : x));
               setItems(patch);
               setChildren((c) => (c ? patch(c) : c));
+              setFolder((f) => (f ? { ...f, items: patch(f.items) } : f));
               setTrail(patch);
             }}
           />
