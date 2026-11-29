@@ -534,12 +534,30 @@ async function folderPage(p: Pms, sec: string, parent?: string) {
 acctRouter.get('/libraries/:sec/folder', async (req, res) => {
   const parent = req.query.parent ? String(req.query.parent) : undefined;
   if (parent && !/^\d+$/.test(parent)) throw new PlexError(400, 'Bad folder');
-  res.json(await folderPage(pms(res), String(req.params.sec), parent));
+  // Plex only shows its folder view to the server owner, so read the folders as the admin...
+  const page = await folderPage(libPms(res), String(req.params.sec), parent);
+  // ...then re-read the titles as the selected profile, so watched marks and progress are theirs.
+  if (libPms(res) !== pms(res) && page.items.length) {
+    const own = new Map<string, any>();
+    const keysList = page.items.map((i) => i.ratingKey);
+    for (let i = 0; i < keysList.length; i += 50) {
+      try {
+        const j = await pms(res).get(`/library/metadata/${keysList.slice(i, i + 50).join(',')}`);
+        for (const m of j?.MediaContainer?.Metadata ?? []) own.set(String(m.ratingKey), m);
+      } catch {
+        /* keep the admin's view of these */
+      }
+    }
+    page.items = page.items.map((it) => {
+      const m = own.get(it.ratingKey);
+      return m ? normItem(m) : { ...it, viewCount: undefined, viewOffset: undefined, lastViewedAt: undefined, viewedLeafCount: undefined };
+    });
+  }
+  res.json(page);
 });
 
 /** Every title in a folder and its subfolders (for "select everything in this folder"). */
 acctRouter.get('/libraries/:sec/folder/all', async (req, res) => {
-  const p = pms(res);
   const sec = String(req.params.sec);
   const parent = req.query.parent ? String(req.query.parent) : undefined;
   if (parent && !/^\d+$/.test(parent)) throw new PlexError(400, 'Bad folder');
@@ -548,7 +566,7 @@ acctRouter.get('/libraries/:sec/folder/all', async (req, res) => {
   let queue: (string | undefined)[] = [parent];
   let folders = 0;
   while (queue.length && out.length < LIMIT) {
-    const pages = await mapLimit(queue, 6, (id) => folderPage(p, sec, id));
+    const pages = await mapLimit(queue, 6, (id) => folderPage(libPms(res), sec, id));
     queue = [];
     for (const pg of pages) {
       out.push(...pg.items);
