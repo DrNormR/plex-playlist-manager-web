@@ -13,6 +13,7 @@ import { registerMetadataRoutes } from './metadata.js';
 import { registerImageSearchRoutes } from './imageSearch.js';
 import { registerDateRoutes, startAutoDates } from './fileDates.js';
 import { registerActivityRoutes } from './activity.js';
+import { registerPlaybackRoutes } from './playback.js';
 
 const PORT = Number(process.env.PORT || 8080);
 const APP_PASSWORD = process.env.APP_PASSWORD || '';
@@ -611,6 +612,7 @@ acctRouter.get('/items/:rk/children', async (req, res) => {
 registerMetadataRoutes(acctRouter, pms, libPms);
 registerDateRoutes(acctRouter, libPms);
 registerActivityRoutes(acctRouter, pms, libPms, (req) => findAccount(String((req.params as Record<string, string>).acct)));
+registerPlaybackRoutes(acctRouter, pms, (req) => findAccount(String((req.params as Record<string, string>).acct)), () => cfg.serverUrl);
 
 // --- artwork (posters/thumbnails and background art) for titles, collections and playlists
 

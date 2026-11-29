@@ -7,6 +7,13 @@ export function fmtDuration(ms?: number) {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 }
 
+/** A position as a clock: 3:07, 1:02:45. */
+export function fmtClock(ms?: number) {
+  const t = Math.max(0, Math.round((ms ?? 0) / 1000));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
+
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 /** Sort title ignoring leading articles, the way Plex does. */
 export const sortTitle = (s: string) => s.replace(/^(the|a|an)\s+/i, '');

@@ -5,9 +5,10 @@ import type { Collection, IndexedPlaylist, Item, ItemDetails } from '../types';
 import { Thumb } from './Thumb';
 import { ArtworkDialog } from './ArtworkDialog';
 import { EditDialog, type EditTab } from './EditDialog';
+import { Player, type PlayRequest } from './Player';
 import { AddModeSelect, resolveForAdd, useAddMode } from './addMode';
 import { entryMatcher, isGroupType, refreshIndexedPlaylist, updatePlaylistIndex, usePlaylistIndex } from './playlistIndex';
-import { TYPE_LABEL, cmpText, fmtDuration, plural } from '../util';
+import { TYPE_LABEL, cmpText, fmtClock, fmtDuration, plural } from '../util';
 
 const COLLECTABLE = ['movie', 'show', 'artist', 'album'];
 
@@ -49,6 +50,7 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
   const canCollect = COLLECTABLE.includes(item.type) && canManage;
   const canEditMeta = canManage;
   const [editTab, setEditTab] = useState<EditTab | null>(null);
+  const [playing, setPlaying] = useState<PlayRequest | null>(null);
   const { notify, busy } = useApp();
   const isWatched = isGroupType(item.type)
     ? !!shown.leafCount && (shown.viewedLeafCount ?? 0) >= shown.leafCount
@@ -68,6 +70,7 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
 
   return (
     <div className="membership">
+      {playing && <Player req={playing} onClose={() => setPlaying(null)} onProgress={() => loadDetails().then((d) => d && onItemChanged?.(d))} />}
       <div className="member-head">
         <Thumb acct={acct!.id} path={shown.thumb} w={80} h={120} square={square} />
         <div className="grow">
@@ -82,6 +85,11 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
           {details?.summary && <p className="summary small">{details.summary}</p>}
           {item.type !== 'collection' && (
             <div className="panel-actions">
+              {['movie', 'episode', 'clip'].includes(item.type) && (
+                <button className="small-btn primary" onClick={() => setPlaying({ queue: [{ ...item, ...shown }], index: 0, offset: shown.viewOffset ?? 0 })} title={shown.viewOffset ? `Resume at ${fmtClock(shown.viewOffset)}` : 'Play'}>
+                  ▶ {shown.viewOffset ? 'Resume' : 'Play'}
+                </button>
+              )}
               {canEditMeta && <button className="small-btn" onClick={() => setEditTab('general')}>Edit…</button>}
               {canEditMeta && ['movie', 'show', 'artist', 'album'].includes(item.type) && (
                 <button className="small-btn" onClick={() => setEditTab('match')}>Match…</button>

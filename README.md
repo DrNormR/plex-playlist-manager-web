@@ -62,6 +62,20 @@ fighting the Plex UI. It replaces the old WinForms
   This uses Google Images through [SerpApi](https://serpapi.com/): paste your API key on the Accounts page (the free plan has 250 searches a month, and repeat searches within a day are cached). Without a key, **Open in Google Images** opens the search in a new tab.
 - Changing a title's or collection's artwork needs the server admin account.
 
+**Playing & resuming playlists**
+- On an open playlist:
+  - **▶ Resume** plays the first item that's in progress or unwatched, from where you stopped.
+  - **⏭ After last watched** picks up the item you watched most recently (if unfinished), or starts the one after it.
+  - **From the start**, or select one row and use **▶ Play from here**.
+- The player plays the queue in order and moves to the next item automatically. Partly watched items resume where they were left.
+  - Prev/Next buttons and the queue list let you jump around.
+  - Progress is saved to Plex as you watch, for the selected profile. Finished items are marked watched.
+- MP4 files play directly. Other formats (MKV, HEVC, AC3/DTS audio, AVI) are converted on the fly by the Plex server.
+- **📺 Cast…** sends the playlist to a TV or Plex app signed in to the same profile, starting from the same resume point, and the device carries on through the playlist.
+  - The Plex app has to be open on the device.
+  - Some newer Plex apps don't accept remote control.
+- **▶ Play / Resume** in the title side panel plays a single movie or episode.
+
 **Playlists**
 - Filter, sort, and bulk-select playlists. Bulk **delete**, or bulk **copy to another account** (in the same order).
 - **Copy between profiles** (e.g. robertlnorman ↔ Family): as a new playlist, or **into an existing playlist** on the other profile, skipping titles already there. It warns if the other profile can't see some titles (libraries not shared with it).

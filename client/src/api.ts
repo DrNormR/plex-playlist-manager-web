@@ -1,4 +1,4 @@
-import type { FolderPage, LibraryCompletion, RecentLibrary, StatsData, WatchedItem, AutoDateRule, DateOptions, DatePlan, Account, ArtKind, ArtOption, FullItem, MatchResult, WebImage, Collection, HomeUser, IndexedPlaylist, Item, ItemDetails, Library, LibraryPageResult, Playlist, SearchHub } from './types';
+import type { CastTarget, PlayInfo, FolderPage, LibraryCompletion, RecentLibrary, StatsData, WatchedItem, AutoDateRule, DateOptions, DatePlan, Account, ArtKind, ArtOption, FullItem, MatchResult, WebImage, Collection, HomeUser, IndexedPlaylist, Item, ItemDetails, Library, LibraryPageResult, Playlist, SearchHub } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -105,6 +105,13 @@ export const api = {
   imageSearch: (q: string, page = 0) =>
     call<{ results: WebImage[]; cached: boolean }>('GET', `/api/image-search?q=${encodeURIComponent(q)}&page=${page}`),
 
+  playInfo: (acct: string, rk: string, transcode = false) => call<PlayInfo>('GET', `${a(acct)}/play/${rk}${transcode ? '?transcode=1' : ''}`),
+  timeline: (acct: string, rk: string, state: string, time: number, duration: number) =>
+    call('POST', `${a(acct)}/play/${rk}/timeline`, { state, time, duration }),
+  stopPlayback: (acct: string, session: string) => call('POST', `${a(acct)}/play/stop`, { session }),
+  castTargets: (acct: string) => call<CastTarget[]>('GET', `${a(acct)}/cast/targets`),
+  cast: (acct: string, body: { target: string; ratingKey: string; playlistId?: string; offset: number }) =>
+    call<{ ok: boolean; via: string }>('POST', `${a(acct)}/cast`, body),
   folder: (acct: string, sec: string, parent?: string) =>
     call<FolderPage>('GET', `${a(acct)}/libraries/${sec}/folder${parent ? `?parent=${parent}` : ''}`),
   folderAll: (acct: string, sec: string, parent?: string) =>

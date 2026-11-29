@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, errMsg } from '../api';
 import { useApp } from '../ctx';
+import { CastDialog, PlayBar } from '../components/PlayControls';
+import { Player, type PlayRequest } from '../components/Player';
 import type { Item, Playlist } from '../types';
 import { ItemEditor } from '../components/ItemEditor';
 import { AddItemsDialog } from '../components/AddItemsDialog';
@@ -23,6 +25,8 @@ export function PlaylistsPage() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(() => localStorage.getItem(`ppm.pl.${acctId}`));
   const [open, setOpen] = useState<{ playlist: Playlist; items: Item[] } | null>(null);
+  const [playing, setPlaying] = useState<PlayRequest | null>(null);
+  const [casting, setCasting] = useState<{ preset?: number } | null>(null);
   const [loadingOpen, setLoadingOpen] = useState(false);
   const [dialog, setDialog] = useState<null | { t: 'add' } | { t: 'copyItems'; items: Item[] } | { t: 'copyLists'; ids: string[] } | { t: 'rename' } | { t: 'art' }>(null);
 
@@ -169,7 +173,12 @@ export function PlaylistsPage() {
             }}
             onAddClick={() => setDialog({ t: 'add' })}
             onCopySelected={(items) => setDialog({ t: 'copyItems', items })}
+            onPlayFrom={(it) => {
+              const n = open.items.findIndex((x) => x.playlistItemID === it.playlistItemID);
+              if (n >= 0) setPlaying({ queue: open.items, index: n, offset: open.items[n].viewOffset ?? 0, title: p.title });
+            }}
             header={
+              <>
               <div className="title-row">
                 <h1>{p.title}</h1>
                 <span className="tag">{p.playlistType}</span>
@@ -181,10 +190,27 @@ export function PlaylistsPage() {
                 <button onClick={() => loadOpen(p.ratingKey)} title="Reload from Plex">↻</button>
                 <button className="danger" onClick={() => deleteLists([p.ratingKey])}>Delete</button>
               </div>
+              <PlayBar
+                items={open.items}
+                onPlay={(index, offset) => setPlaying({ queue: open.items, index, offset, title: p.title })}
+                onCast={() => setCasting({})}
+              />
+              </>
             }
           />
         )}
       </main>
+
+      {playing && (
+        <Player
+          req={playing}
+          onClose={() => setPlaying(null)}
+          onProgress={() => open && loadOpen(open.playlist.ratingKey)}
+        />
+      )}
+      {casting && open && (
+        <CastDialog acctId={acctId} playlistId={open.playlist.ratingKey} items={open.items} preset={casting.preset} onClose={() => setCasting(null)} />
+      )}
 
       {dialog?.t === 'add' && open && (
         <AddItemsDialog

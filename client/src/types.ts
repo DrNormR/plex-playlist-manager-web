@@ -38,6 +38,27 @@ export interface Item {
   lastViewedAt?: number;
 }
 
+export interface CastTarget {
+  id: string;
+  name: string;
+  product: string;
+  platform: string;
+  online: boolean;
+  lastSeenAt?: string;
+}
+
+export interface PlayInfo {
+  mode: 'direct' | 'hls';
+  url: string;
+  session: string;
+  duration?: number;
+  viewOffset: number;
+  title?: string;
+  container?: string;
+  videoCodec?: string;
+  audioCodec?: string;
+}
+
 export interface FolderPage {
   folders: { id: string; title: string }[];
   items: Item[];

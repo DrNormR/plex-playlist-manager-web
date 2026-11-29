@@ -397,3 +397,30 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .lib-grid .folder-row.grid .folder-icon { font-size: 34px; width: auto; }
 .lib-grid .folder-row.grid .grow { width: 100%; font-size: 13px; }
 .lib-grid .folder-row.grid .drill { display: none; }
+
+/* playback */
+.play-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 8px; }
+.play-bar button { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.25; max-width: 320px; }
+.play-bar .pb-sub { font-size: 11px; opacity: 0.8; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 290px; }
+.player { position: fixed; inset: 0; z-index: 200; background: #000; display: flex; flex-direction: column; }
+.player-top { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #111; border-bottom: 1px solid #222; }
+.player-top button.on { background: var(--accent); color: var(--accent-text); }
+.player-body { flex: 1; display: flex; min-height: 0; }
+.player-video { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+.player-video video { flex: 1; width: 100%; min-height: 0; background: #000; }
+.player-meta { padding: 4px 12px; }
+.player-error { position: absolute; left: 20px; right: 20px; top: 20px; }
+.player-queue { width: 340px; overflow: auto; background: #111; border-left: 1px solid #222; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.pq-item { display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 1px solid transparent; padding: 4px 6px; border-radius: 6px; color: inherit; }
+.pq-item:hover { background: #1c1c1c; }
+.pq-item.on { border-color: var(--accent); background: var(--sel); }
+.pq-item .grow { display: flex; flex-direction: column; min-width: 0; }
+.pq-title { display: block; font-size: 13px; }
+.pq-n { width: 22px; text-align: right; }
+.cast { display: flex; flex-direction: column; gap: 12px; }
+.cast-list { display: flex; flex-direction: column; gap: 4px; }
+.cast-target { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.cast-target.on { border-color: var(--accent); background: var(--sel); }
+.cast-target .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.cast-target .dot.online { background: var(--ok); }
+.cast-start { display: flex; flex-direction: column; gap: 6px; }

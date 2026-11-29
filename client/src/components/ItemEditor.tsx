@@ -21,6 +21,8 @@ interface Props {
   onApply: (remove: string[], order: string[]) => Promise<Item[]>;
   onAddClick?: () => void;
   onCopySelected?: (items: Item[]) => void;
+  /** Play (or cast) starting at this item. */
+  onPlayFrom?: (item: Item) => void;
   header?: ReactNode;
 }
 
@@ -29,7 +31,7 @@ interface Snapshot {
   removed: Item[];
 }
 
-export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onApply, onAddClick, onCopySelected, header }: Props) {
+export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onApply, onAddClick, onCopySelected, onPlayFrom, header }: Props) {
   const { setDirty, notify, busy } = useApp();
   const keyOf = useCallback((i: Item) => (mode === 'playlist' ? i.playlistItemID! : i.ratingKey), [mode]);
 
@@ -313,6 +315,11 @@ export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onAp
             {mode === 'playlist' && <button onClick={removeWatched} title="Watched by the current account">Remove watched</button>}
           </div>
           <div className="group">
+            {onPlayFrom && (
+              <button disabled={selected.size !== 1} onClick={() => selItems[0] && onPlayFrom(selItems[0])} title="Select one item to play from it">
+                ▶ Play from here
+              </button>
+            )}
             <button disabled={!selected.size} onClick={() => markWatched(true)}>Mark watched</button>
             <button disabled={!selected.size} onClick={() => markWatched(false)}>Mark unwatched</button>
           </div>
