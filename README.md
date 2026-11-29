@@ -14,6 +14,7 @@ fighting the Plex UI. It replaces the old WinForms
 **Recent** (for the profile selected in the top bar)
 - **In progress** with a progress bar and time left, and **Up next** episodes.
 - **Recently watched**: that profile's latest plays from Plex's history, filterable by library.
+- **Playlists**: recently played, recently created and recently changed playlists. Click one to open it in the Playlists tab. (A playlist counts as played only if its last play is after it was created, because Plex sets both when it's made.)
 - **Recently added** for every library. New episodes are grouped by season ("Season 2 · 4 new episodes"), and libraries can be collapsed.
 - Click any title to open the side panel (playlists, edit, artwork, watched).
 

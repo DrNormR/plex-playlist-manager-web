@@ -81,6 +81,7 @@ export interface Playlist {
   thumb?: string;
   updatedAt?: number;
   addedAt?: number;
+  lastViewedAt?: number;
 }
 
 export interface Collection {

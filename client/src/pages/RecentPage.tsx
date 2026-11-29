@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, errMsg } from '../api';
 import { useApp } from '../ctx';
-import type { Item, RecentLibrary, WatchedItem } from '../types';
+import type { Item, Playlist, RecentLibrary, WatchedItem } from '../types';
 import { Thumb } from '../components/Thumb';
 import { TitlePanel } from '../components/TitlePanel';
 import { plural } from '../util';
@@ -107,6 +107,29 @@ function Strip({ acct, cards, focused, onFocus, empty }: { acct: string; cards: 
   );
 }
 
+/** Playlist cards; clicking one opens it in the Playlists tab. */
+function PlaylistStrip({ acct, list, empty }: { acct: string; list: { p: Playlist; when: string }[]; empty: string }) {
+  if (!list.length) return <div className="muted small strip-empty">{empty}</div>;
+  const open = (id: string) => {
+    localStorage.setItem(`ppm.pl.${acct}`, id);
+    location.hash = 'playlists';
+  };
+  return (
+    <div className="strip">
+      {list.map(({ p, when }) => (
+        <button key={p.ratingKey} className="strip-card sq" onClick={() => open(p.ratingKey)} title={`Open “${p.title}” in Playlists`}>
+          <div className="strip-poster">
+            <Thumb acct={acct} path={p.thumb} w={130} h={130} square />
+          </div>
+          <div className="strip-title ellipsis">{p.title}</div>
+          <div className="muted small ellipsis">{plural(p.leafCount, 'item')}{p.smart ? ' · smart' : ''}</div>
+          <div className="muted small ellipsis">{when}</div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function remaining(i: Item) {
   if (!i.duration || !i.viewOffset) return '';
   const min = Math.round((i.duration - i.viewOffset) / 60000);
@@ -119,6 +142,7 @@ export function RecentPage() {
   const [cont, setCont] = useState<Item[] | null>(null);
   const [watched, setWatched] = useState<WatchedItem[] | null>(null);
   const [added, setAdded] = useState<RecentLibrary[] | null>(null);
+  const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [focus, setFocus] = useState<Item | null>(null);
   const [watchLib, setWatchLib] = useState('');
@@ -130,6 +154,7 @@ export function RecentPage() {
     api.recentContinue(acctId).then(setCont, fail('continue'));
     api.recentWatched(acctId, 120).then(setWatched, fail('watched'));
     api.recentAdded(acctId, 20).then(setAdded, fail('added'));
+    api.playlists(acctId).then(setPlaylists, fail('playlists'));
   }, [acctId]);
   useEffect(load, [load]);
 
@@ -147,6 +172,20 @@ export function RecentPage() {
   const watchedCards = useMemo(
     () => (watched ?? []).filter((w) => !watchLib || w.library === watchLib).map((w) => ({ ...toCard(w, w.deleted ? `${timeAgo(w.viewedAt)} · removed` : timeAgo(w.viewedAt)), id: `${w.ratingKey}-${w.viewedAt}`, progress: undefined, gone: w.deleted })),
     [watched, watchLib],
+  );
+
+  // Plex sets "last viewed" when a playlist is created, so only count plays well after that.
+  const played = useMemo(
+    () => (playlists ?? []).filter((p) => p.lastViewedAt && p.addedAt && p.lastViewedAt - p.addedAt > 60).sort((a, b) => b.lastViewedAt! - a.lastViewedAt!).slice(0, 20).map((p) => ({ p, when: `played ${timeAgo(p.lastViewedAt)}` })),
+    [playlists],
+  );
+  const created = useMemo(
+    () => (playlists ?? []).filter((p) => p.addedAt).sort((a, b) => b.addedAt! - a.addedAt!).slice(0, 20).map((p) => ({ p, when: `created ${timeAgo(p.addedAt)}` })),
+    [playlists],
+  );
+  const changed = useMemo(
+    () => (playlists ?? []).filter((p) => p.updatedAt).sort((a, b) => b.updatedAt! - a.updatedAt!).slice(0, 20).map((p) => ({ p, when: `changed ${timeAgo(p.updatedAt)}` })),
+    [playlists],
   );
 
   const f = focus?.ratingKey;
@@ -194,6 +233,29 @@ export function RecentPage() {
             <Strip acct={acctId} focused={f} onFocus={setFocus} cards={watchedCards} empty="No plays yet." />
           )}
         </section>
+
+        <h3 className="recent-sub">Playlists</h3>
+        {errors.playlists && <div className="banner error">{errors.playlists}</div>}
+        {playlists === null && !errors.playlists ? (
+          <div className="muted small strip-empty">Loading…</div>
+        ) : (
+          (
+            [
+              ['Recently played', played],
+              ['Recently created', created],
+              ['Recently changed', changed],
+            ] as const
+          ).map(([label, list]) => (
+            <section key={label} className="recent-lib">
+              <h4>
+                <button className="link" onClick={() => toggleHidden(`pl:${label}`)} title={hidden.has(`pl:${label}`) ? 'Show' : 'Hide'}>
+                  {hidden.has(`pl:${label}`) ? '▸' : '▾'} {label}
+                </button>
+              </h4>
+              {!hidden.has(`pl:${label}`) && <PlaylistStrip acct={acctId} list={list} empty={label === 'Recently played' ? 'No playlists played yet.' : 'No playlists.'} />}
+            </section>
+          ))
+        )}
 
         <h3 className="recent-sub">Recently added</h3>
         {errors.added && <div className="banner error">{errors.added}</div>}

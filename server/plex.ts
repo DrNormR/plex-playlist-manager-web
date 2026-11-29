@@ -330,6 +330,7 @@ export function normPlaylist(p: any) {
     thumb: (p.composite ?? p.thumb) as string | undefined,
     updatedAt: p.updatedAt as number | undefined,
     addedAt: p.addedAt as number | undefined,
+    lastViewedAt: p.lastViewedAt as number | undefined,
   };
 }
 
