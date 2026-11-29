@@ -75,6 +75,14 @@ fighting the Plex UI. It replaces the old WinForms
   - The Plex app has to be open on the device.
   - Some newer Plex apps don't accept remote control.
 - **▶ Play / Resume** in the title side panel plays a single movie or episode.
+- **Subtitles and audio tracks:** pick them in the player's top bar (C toggles subtitles, A switches audio). The choice is saved in Plex for that profile, like choosing it in Plex.
+  - Separate `.srt`/`.ass` subtitle files are shown by the browser.
+  - Subtitles inside the video file (and image subtitles like PGS) are drawn into the picture by Plex, which means converting the video.
+- **Keyboard shortcuts** (press **?** in the player for the list):
+  - Space/K play/pause, F or double-click full screen, M mute.
+  - ←/J back 10 s, →/L forward 30 s, ↑/↓ volume, 0–9 jump to 0–90%.
+  - Shift+&lt; / &gt; speed, Shift+N / P next/previous, Q queue, Esc.
+- Speed (0.5×–2×), volume and mute are remembered.
 
 **Playlists**
 - Filter, sort, and bulk-select playlists. Bulk **delete**, or bulk **copy to another account** (in the same order).
@@ -85,6 +93,7 @@ fighting the Plex UI. It replaces the old WinForms
 - Sort the whole list, or only the selected rows: title, year, release date, show → season → episode, date added, length, unwatched first, reverse, shuffle.
 - Remove selected items, remove duplicates, or remove watched items.
 - Add titles by searching your libraries. Copy selected items to another playlist or collection, for any account.
+- Click a title (or its thumbnail) in a playlist or collection to open its details panel: artwork, info, edit, match, watched, play.
 - Rename, duplicate, or delete a playlist.
 - **Edits are staged**: nothing changes in Plex until you click **Save**. Undo (Ctrl+Z), Discard, and "restore" for removed items all work before you save. Saving uses the fewest Plex "move" calls needed.
 

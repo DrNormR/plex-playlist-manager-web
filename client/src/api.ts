@@ -108,6 +108,8 @@ export const api = {
   playInfo: (acct: string, rk: string, transcode = false) => call<PlayInfo>('GET', `${a(acct)}/play/${rk}${transcode ? '?transcode=1' : ''}`),
   timeline: (acct: string, rk: string, state: string, time: number, duration: number) =>
     call('POST', `${a(acct)}/play/${rk}/timeline`, { state, time, duration }),
+  setStreams: (acct: string, partId: string, patch: { audioStreamID?: string; subtitleStreamID?: string }) =>
+    call('POST', `${a(acct)}/play/streams`, { partId, ...patch }),
   stopPlayback: (acct: string, session: string) => call('POST', `${a(acct)}/play/stop`, { session }),
   castTargets: (acct: string) => call<CastTarget[]>('GET', `${a(acct)}/cast/targets`),
   cast: (acct: string, body: { target: string; ratingKey: string; playlistId?: string; offset: number }) =>

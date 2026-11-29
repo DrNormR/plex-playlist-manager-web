@@ -11,6 +11,62 @@ import { PlexError, Pms, plexHeaders, serverIdentity } from './plex.js';
 
 const PLAYER_ID = () => `${getConfig().clientId}-player`;
 
+const TEXT_SUBS = ['srt', 'subrip', 'vtt', 'webvtt', 'ass', 'ssa'];
+
+/** Audio and subtitle tracks of a part, as the player needs them. */
+function tracksOf(part: any) {
+  const streams: any[] = part?.Stream ?? [];
+  const audio = streams
+    .filter((s) => s.streamType === 2)
+    .map((s) => ({
+      id: String(s.id),
+      title: String(s.extendedDisplayTitle ?? s.displayTitle ?? s.language ?? `Track ${s.index}`),
+      language: s.languageCode as string | undefined,
+      codec: s.codec as string | undefined,
+      selected: !!s.selected,
+      isDefault: !!s.default,
+    }));
+  const subtitles = streams
+    .filter((s) => s.streamType === 3)
+    .map((s) => ({
+      id: String(s.id),
+      title: String(s.extendedDisplayTitle ?? s.displayTitle ?? s.language ?? 'Subtitles') + (s.title && !String(s.displayTitle ?? '').includes(s.title) ? ` (${s.title})` : ''),
+      language: s.languageCode as string | undefined,
+      codec: String(s.codec ?? ''),
+      forced: !!s.forced,
+      // A separate file next to the video (has its own key): can be sent as text, no burning needed.
+      external: !!s.key,
+      text: TEXT_SUBS.includes(String(s.codec ?? '').toLowerCase()),
+      selected: !!s.selected,
+    }));
+  return { audio, subtitles };
+}
+
+/** SRT (or ASS) text to WebVTT for a <track> element. */
+export function toVtt(text: string, codec: string) {
+  const t = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if (/^WEBVTT/.test(t)) return t;
+  if (codec === 'ass' || codec === 'ssa') {
+    const out = ['WEBVTT', ''];
+    const fmt = /^Format:\s*(.+)$/m.exec(t.split('[Events]')[1] ?? '')?.[1].split(',').map((x) => x.trim().toLowerCase()) ?? [];
+    const iS = fmt.indexOf('start'), iE = fmt.indexOf('end'), iT = fmt.indexOf('text');
+    const ts = (x: string) => {
+      const [h, m, sec] = x.trim().split(':');
+      const [s2, cs = '0'] = sec.split('.');
+      return `${h.padStart(2, '0')}:${m.padStart(2, '0')}:${s2.padStart(2, '0')}.${cs.padEnd(3, '0').slice(0, 3)}`;
+    };
+    for (const line of t.split('\n')) {
+      if (!line.startsWith('Dialogue:') || iS < 0) continue;
+      const parts = line.slice(9).split(',');
+      const text2 = parts.slice(iT).join(',').replace(/\{[^}]*\}/g, '').replace(/\\N/gi, '\n').trim();
+      if (text2) out.push(`${ts(parts[iS])} --> ${ts(parts[iE])}`, text2, '');
+    }
+    return out.join('\n');
+  }
+  // SRT: commas to dots in timestamps, drop cue numbers.
+  return 'WEBVTT\n\n' + t.replace(/(\d\d:\d\d:\d\d),(\d\d\d)/g, '$1.$2').replace(/^\d+\n(?=\d\d:\d\d)/gm, '');
+}
+
 /** Formats a browser <video> element plays as-is. Anything else goes through the transcoder. */
 function directPlayable(media: any) {
   const c = String(media?.container ?? '').toLowerCase();
@@ -50,7 +106,14 @@ export function registerPlaybackRoutes(
     const part = media?.Part?.[0];
     if (!part?.key) throw new PlexError(400, 'This title has no playable file.');
     const base = `/api/a/${encodeURIComponent(String((req.params as Record<string, string>).acct))}/pms`;
-    const force = req.query.transcode === '1';
+    const tracks = tracksOf(part);
+    const sub = tracks.subtitles.find((x) => x.selected);
+    const firstAudio = tracks.audio.find((x) => x.isDefault) ?? tracks.audio[0];
+    const audioSel = tracks.audio.find((x) => x.selected);
+    // The browser can only show a chosen subtitle itself if it's a separate text file; anything
+    // else is drawn into the picture by Plex. A non-default audio track also needs Plex.
+    const needsPlex = (!!sub && !(sub.external && sub.text)) || (!!audioSel && !!firstAudio && audioSel.id !== firstAudio.id);
+    const force = req.query.transcode === '1' || needsPlex;
     const session = crypto.randomUUID();
     let url: string;
     let mode: 'direct' | 'hls';
@@ -93,7 +156,37 @@ export function registerPlaybackRoutes(
       container: media?.container,
       videoCodec: media?.videoCodec,
       audioCodec: media?.audioCodec,
+      partId: String(part.id),
+      ...tracks,
+      /** A selected separate text subtitle the page shows itself. */
+      sidecar: sub && sub.external && sub.text && mode === 'direct' ? `/api/a/${encodeURIComponent(String((req.params as Record<string, string>).acct))}/play/subtitle/${sub.id}?codec=${encodeURIComponent(sub.codec)}` : undefined,
+      burnedSubtitle: sub && mode === 'hls' ? sub.id : undefined,
     });
+  });
+
+  /** Choose the audio / subtitle track (saved for this profile, like choosing it in Plex). 0 = subtitles off. */
+  router.post('/play/streams', async (req, res) => {
+    const partId = String(req.body?.partId ?? '');
+    if (!/^\d+$/.test(partId)) throw new PlexError(400, 'Bad part');
+    const params: Record<string, string> = { allParts: '1' };
+    if (req.body?.audioStreamID !== undefined) params.audioStreamID = String(Number(req.body.audioStreamID) || 0);
+    if (req.body?.subtitleStreamID !== undefined) params.subtitleStreamID = String(Number(req.body.subtitleStreamID) || 0);
+    await pms(res).put(`/library/parts/${partId}`, params);
+    res.json({ ok: true });
+  });
+
+  /** A separate subtitle file, converted to WebVTT for the browser. */
+  router.get('/play/subtitle/:id', async (req, res) => {
+    const id = String(req.params.id);
+    if (!/^\d+$/.test(id)) throw new PlexError(400, 'Bad subtitle');
+    const r = await pms(res).raw(`/library/streams/${id}`);
+    if (!r.ok) throw new PlexError(r.status, `Plex could not send the subtitles (${r.status}).`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    let text = buf.toString('utf8');
+    if (text.includes('\uFFFD')) text = buf.toString('latin1'); // older subtitle files
+    res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(toVtt(text, String(req.query.codec ?? 'srt').toLowerCase()));
   });
 
   /**

@@ -23,6 +23,10 @@ interface Props {
   onCopySelected?: (items: Item[]) => void;
   /** Play (or cast) starting at this item. */
   onPlayFrom?: (item: Item) => void;
+  /** Clicking a title opens its details (artwork, info, edit…). */
+  onOpenItem?: (item: Item) => void;
+  /** ratingKey of the item whose details are open, to highlight it. */
+  openKey?: string;
   header?: ReactNode;
 }
 
@@ -31,7 +35,7 @@ interface Snapshot {
   removed: Item[];
 }
 
-export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onApply, onAddClick, onCopySelected, onPlayFrom, header }: Props) {
+export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onApply, onAddClick, onCopySelected, onPlayFrom, onOpenItem, openKey, header }: Props) {
   const { setDirty, notify, busy } = useApp();
   const keyOf = useCallback((i: Item) => (mode === 'playlist' ? i.playlistItemID! : i.ratingKey), [mode]);
 
@@ -373,6 +377,8 @@ export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onAp
                 ghost={!!dragId && selected.size > 1 && selected.has(keyOf(i)) && keyOf(i) !== dragId}
                 onClick={onRowClick}
                 onCheck={toggleCheck}
+                onOpen={onOpenItem}
+                open={!!openKey && openKey === i.ratingKey}
               />
             ))}
           </SortableContext>
@@ -409,7 +415,7 @@ export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onAp
   );
 }
 
-const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost, onClick, onCheck }: {
+const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost, onClick, onCheck, onOpen, open }: {
   id: string;
   item: Item;
   pos: number;
@@ -419,6 +425,8 @@ const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost,
   ghost: boolean;
   onClick: (e: React.MouseEvent, key: string) => void;
   onCheck: (key: string) => void;
+  onOpen?: (item: Item) => void;
+  open?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: !canDrag });
   const style = { transform: CSS.Translate.toString(transform), transition };
@@ -426,7 +434,7 @@ const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost,
     <div
       ref={setNodeRef}
       style={style}
-      className={`row ${selected ? 'selected' : ''} ${isDragging || ghost ? 'dragging' : ''}`}
+      className={`row ${selected ? 'selected' : ''} ${open ? 'open' : ''} ${isDragging || ghost ? 'dragging' : ''}`}
       onClick={(e) => onClick(e, id)}
       role="option"
       aria-selected={selected}
@@ -436,9 +444,17 @@ const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost,
       </span>
       <span className="num">{pos}</span>
       <input type="checkbox" checked={selected} onChange={() => onCheck(id)} onClick={(e) => e.stopPropagation()} aria-label="Select" />
-      <Thumb acct={acctId} path={item.thumb} w={26} h={39} square={item.type === 'track' || item.type === 'album'} />
+      <span className={onOpen ? 'thumb-link' : ''} onClick={onOpen ? (e) => (e.stopPropagation(), onOpen(item)) : undefined} title={onOpen ? 'Show details' : undefined}>
+        <Thumb acct={acctId} path={item.thumb} w={26} h={39} square={item.type === 'track' || item.type === 'album'} />
+      </span>
       <span className="title" title={item.displayTitle}>
-        {item.displayTitle}
+        {onOpen ? (
+          <button className="title-link" onClick={(e) => (e.stopPropagation(), onOpen(item))} title="Show details, artwork and info">
+            {item.displayTitle}
+          </button>
+        ) : (
+          item.displayTitle
+        )}
         {item.viewCount ? <span className="watched" title="Watched">✓</span> : null}
       </span>
       <span>{item.year ?? ''}</span>

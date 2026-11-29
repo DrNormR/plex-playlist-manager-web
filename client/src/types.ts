@@ -57,6 +57,13 @@ export interface PlayInfo {
   container?: string;
   videoCodec?: string;
   audioCodec?: string;
+  partId: string;
+  audio: { id: string; title: string; language?: string; codec?: string; selected: boolean; isDefault: boolean }[];
+  subtitles: { id: string; title: string; language?: string; codec: string; forced: boolean; external: boolean; text: boolean; selected: boolean }[];
+  /** URL of a WebVTT file for a selected separate subtitle file (direct play). */
+  sidecar?: string;
+  /** Subtitle stream Plex is drawing into the picture. */
+  burnedSubtitle?: string;
 }
 
 export interface FolderPage {

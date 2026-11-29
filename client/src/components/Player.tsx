@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { api, errMsg } from '../api';
 import { useApp } from '../ctx';
-import type { Item } from '../types';
+import type { Item, PlayInfo } from '../types';
 import { Thumb } from './Thumb';
 import { fmtClock, fmtDuration } from '../util';
 import { isFinished } from '../resume';
@@ -17,8 +17,26 @@ export interface PlayRequest {
 }
 
 const REPORT_MS = 10_000;
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const pad = (n?: number) => String(n ?? 0).padStart(2, '0');
 const label = (i: Item) => (i.type === 'episode' ? `${i.grandparentTitle} · S${pad(i.parentIndex)}E${pad(i.index)} · ${i.title}` : i.title);
+
+export const SHORTCUTS: [string, string][] = [
+  ['Space / K', 'Play / pause'],
+  ['F, or double-click', 'Full screen'],
+  ['M', 'Mute'],
+  ['← / J', 'Back 10 seconds'],
+  ['→ / L', 'Forward 30 seconds'],
+  ['↑ / ↓', 'Volume'],
+  ['0 – 9', 'Jump to 0% – 90%'],
+  ['C', 'Subtitles on / off'],
+  ['A', 'Next audio track'],
+  ['Shift + < / >', 'Slower / faster'],
+  ['Shift + N / P', 'Next / previous item'],
+  ['Q', 'Show / hide the queue'],
+  ['?', 'This help'],
+  ['Esc', 'Leave full screen, or close'],
+];
 
 /**
  * Full-window player. Plays queue[index] (resuming at `offset`), reports progress to Plex,
@@ -33,22 +51,33 @@ export function Player({ req, onClose, onProgress }: {
   const { acct, notify } = useApp();
   const acctId = acct!.id;
   const video = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const hls = useRef<Hls | null>(null);
   const [index, setIndex] = useState(req.index);
   const [startAt, setStartAt] = useState(req.offset);
-  const [info, setInfo] = useState<{ mode: string; session: string; duration?: number; container?: string; videoCodec?: string; audioCodec?: string } | null>(null);
+  const [reload, setReload] = useState(0);
+  const [info, setInfo] = useState<PlayInfo | null>(null);
   const [error, setError] = useState('');
   const [autoNext, setAutoNext] = useState(() => localStorage.getItem('ppm.autonext') !== '0');
   const [forceTranscode, setForceTranscode] = useState(false);
-  const [showQueue, setShowQueue] = useState(true);
+  const [showQueue, setShowQueue] = useState(() => localStorage.getItem('ppm.player.queue') !== '0');
+  const [speed, setSpeed] = useState(() => Number(localStorage.getItem('ppm.player.speed')) || 1);
+  const [help, setHelp] = useState(false);
+  const [osd, setOsd] = useState('');
+  const osdTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const lastSub = useRef<string>('');
   const lastReport = useRef(0);
   const [queue, setQueue] = useState(req.queue);
   const item = queue[index];
-  // HLS from the transcoder starts at the offset, so the element's clock is relative to it.
-  const base = useRef(0);
 
-  const posMs = () => Math.round(((video.current?.currentTime ?? 0) + base.current) * 1000);
+  const posMs = () => Math.round((video.current?.currentTime ?? 0) * 1000);
   const durMs = () => info?.duration ?? item?.duration ?? Math.round((video.current?.duration || 0) * 1000);
+
+  const flash = (text: string) => {
+    setOsd(text);
+    clearTimeout(osdTimer.current);
+    osdTimer.current = setTimeout(() => setOsd(''), 1200);
+  };
 
   const report = useCallback(
     (state: 'playing' | 'paused' | 'stopped') => {
@@ -62,12 +91,11 @@ export function Player({ req, onClose, onProgress }: {
     [acctId, item, info], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  // Load the current item.
+  // Load the current item (again after a track change).
   useEffect(() => {
     if (!item) return;
     let live = true;
     setError('');
-    setInfo(null);
     const el = video.current!;
     hls.current?.destroy();
     hls.current = null;
@@ -77,28 +105,29 @@ export function Player({ req, onClose, onProgress }: {
       async (i) => {
         if (!live) return;
         setInfo(i);
+        const sub = i.subtitles.find((s) => s.selected);
+        if (sub) lastSub.current = sub.id;
         const offsetSec = startAt / 1000;
-        if (i.mode === 'hls') {
-          // Ask the transcoder to start at the resume point.
-          base.current = offsetSec;
-          const src = offsetSec ? `${i.url}&offset=${offsetSec.toFixed(1)}` : i.url;
-          if (el.canPlayType('application/vnd.apple.mpegurl')) el.src = src; // Safari plays HLS natively
-          else {
-            const { default: Hls } = await import('hls.js'); // loaded only when needed
-            if (!live) return;
-            const h = new Hls({ startPosition: 0, maxBufferLength: 60 });
-            hls.current = h;
-            h.on(Hls.Events.ERROR, (_e, d) => {
-              if (d.fatal) setError(`Playback error (${d.details}).`);
-            });
-            h.loadSource(src);
-            h.attachMedia(el);
-          }
-        } else {
-          base.current = 0;
-          el.src = i.url;
+        const seekWhenReady = () => {
           if (offsetSec) el.addEventListener('loadedmetadata', () => (el.currentTime = offsetSec), { once: true });
+        };
+        if (i.mode === 'hls' && !el.canPlayType('application/vnd.apple.mpegurl')) {
+          const { default: Hls } = await import('hls.js'); // loaded only when needed
+          if (!live) return;
+          // The whole timeline is in the playlist, so start at the resume point and the clock
+          // shows the real position. Plex converts from wherever the player asks.
+          const h = new Hls({ startPosition: offsetSec, maxBufferLength: 60 });
+          hls.current = h;
+          h.on(Hls.Events.ERROR, (_e, d) => {
+            if (d.fatal) setError(`Playback error (${d.details}).`);
+          });
+          h.loadSource(i.url);
+          h.attachMedia(el);
+        } else {
+          el.src = i.url; // direct play, or Safari's own HLS
+          seekWhenReady();
         }
+        el.playbackRate = speed;
         el.play().catch(() => {});
       },
       (e) => live && setError(errMsg(e)),
@@ -106,7 +135,7 @@ export function Player({ req, onClose, onProgress }: {
     return () => {
       live = false;
     };
-  }, [acctId, item, startAt, forceTranscode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [acctId, item, startAt, forceTranscode, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Stop the transcode session when leaving an item.
   useEffect(() => {
@@ -116,6 +145,20 @@ export function Player({ req, onClose, onProgress }: {
       if (s && mode === 'hls') api.stopPlayback(acctId, s).catch(() => {});
     };
   }, [info, acctId]);
+
+  // Volume and speed are remembered between items and visits.
+  useEffect(() => {
+    const el = video.current!;
+    const v = Number(localStorage.getItem('ppm.player.volume'));
+    if (v >= 0 && v <= 1 && localStorage.getItem('ppm.player.volume') !== null) el.volume = v;
+    el.muted = localStorage.getItem('ppm.player.muted') === '1';
+    const save = () => {
+      localStorage.setItem('ppm.player.volume', String(el.volume));
+      localStorage.setItem('ppm.player.muted', el.muted ? '1' : '0');
+    };
+    el.addEventListener('volumechange', save);
+    return () => el.removeEventListener('volumechange', save);
+  }, []);
 
   const go = useCallback(
     (n: number, finishedCurrent = false) => {
@@ -136,7 +179,7 @@ export function Player({ req, onClose, onProgress }: {
       setStartAt(q.viewOffset && !isFinished(q) ? q.viewOffset : 0);
       setIndex(n);
     },
-    [acctId, item, queue, report, onClose, onProgress, notify],
+    [acctId, item, queue, report, onClose, onProgress, notify, index],
   );
 
   // Element events: progress reports, auto-next.
@@ -166,19 +209,148 @@ export function Player({ req, onClose, onProgress }: {
 
   const close = () => {
     if ((video.current?.currentTime ?? 0) > 5) report('stopped');
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     onProgress?.();
     onClose();
   };
 
-  // Keys: Escape closes, Shift+N / Shift+P next/previous.
+  // ---- tracks
+
+  /** Save the choice in Plex (for this profile) and reload at the same spot. */
+  const chooseStreams = async (patch: { audioStreamID?: string; subtitleStreamID?: string }, message: string) => {
+    if (!info) return;
+    try {
+      await api.setStreams(acctId, info.partId, patch);
+      setStartAt(posMs());
+      setForceTranscode(false);
+      setReload((r) => r + 1);
+      flash(message);
+    } catch (e) {
+      notify(errMsg(e), 'error');
+    }
+  };
+  const subTitle = (id: string) => info?.subtitles.find((s) => s.id === id)?.title ?? 'Subtitles';
+  const setSubtitle = (id: string) => {
+    if (id) lastSub.current = id;
+    chooseStreams({ subtitleStreamID: id || '0' }, id ? `Subtitles: ${subTitle(id)}` : 'Subtitles off');
+  };
+  const toggleSubtitles = () => {
+    if (!info?.subtitles.length) return flash('No subtitles for this one');
+    const on = info.subtitles.find((s) => s.selected);
+    if (on) setSubtitle('');
+    else {
+      const pick = info.subtitles.find((s) => s.id === lastSub.current) ?? info.subtitles.find((s) => /^en/.test(s.language ?? '') && !s.forced) ?? info.subtitles[0];
+      setSubtitle(pick.id);
+    }
+  };
+  const setAudio = (id: string) => chooseStreams({ audioStreamID: id }, `Audio: ${info?.audio.find((a) => a.id === id)?.title ?? ''}`);
+  const cycleAudio = () => {
+    if (!info || info.audio.length < 2) return flash('Only one audio track');
+    const n = info.audio.findIndex((a) => a.selected);
+    setAudio(info.audio[(n + 1) % info.audio.length].id);
+  };
+  const changeSpeed = (s: number) => {
+    setSpeed(s);
+    localStorage.setItem('ppm.player.speed', String(s));
+    if (video.current) video.current.playbackRate = s;
+    flash(`Speed ${s}×`);
+  };
+
+  // ---- shortcuts
+
+  const seekBy = (sec: number) => {
+    const el = video.current;
+    if (!el) return;
+    const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000 || Infinity;
+    el.currentTime = Math.max(0, Math.min(total - 1, el.currentTime + sec));
+    flash(`${sec > 0 ? '+' : '−'}${Math.abs(sec)} s · ${fmtClock(el.currentTime * 1000)}`);
+  };
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else stage.current?.requestFullscreen().catch(() => {});
+  };
+  const toggleQueue = () => {
+    setShowQueue((q) => {
+      localStorage.setItem('ppm.player.queue', q ? '0' : '1');
+      return !q;
+    });
+  };
+
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-      else if (e.shiftKey && e.key.toLowerCase() === 'n') go(index + 1);
-      else if (e.shiftKey && e.key.toLowerCase() === 'p') go(index - 1);
+      const t = e.target as HTMLElement | null;
+      if (t && ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName) && t.getAttribute('type') !== 'checkbox') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = video.current;
+      if (!el) return;
+      // Shifted punctuation by physical key too, for keyboard layouts that don't report '>', '<', '?'.
+      const key = e.shiftKey && e.code === 'Period' ? '>' : e.shiftKey && e.code === 'Comma' ? '<' : e.shiftKey && e.code === 'Slash' ? '?' : e.key;
+      const handled = () => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      if (key === 'Escape') {
+        handled();
+        if (help) setHelp(false);
+        else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else close();
+      } else if (key === ' ' || key === 'k' || key === 'K') {
+        handled();
+        if (el.paused) el.play().catch(() => {});
+        else el.pause();
+        flash(el.paused ? '⏸ Paused' : '▶ Playing');
+      } else if (key === 'f' || key === 'F') {
+        handled();
+        toggleFullscreen();
+      } else if (key === 'm' || key === 'M') {
+        handled();
+        el.muted = !el.muted;
+        flash(el.muted ? '🔇 Muted' : `🔊 ${Math.round(el.volume * 100)}%`);
+      } else if (key === 'ArrowLeft' || key === 'j' || key === 'J') {
+        handled();
+        seekBy(-10);
+      } else if (key === 'ArrowRight' || key === 'l' || key === 'L') {
+        handled();
+        seekBy(30);
+      } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+        handled();
+        el.muted = false;
+        el.volume = Math.max(0, Math.min(1, Math.round((el.volume + (key === 'ArrowUp' ? 0.1 : -0.1)) * 10) / 10));
+        flash(`🔊 ${Math.round(el.volume * 100)}%`);
+      } else if (/^[0-9]$/.test(key) && !e.shiftKey) {
+        handled();
+        const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000;
+        if (total) {
+          el.currentTime = (total * Number(key)) / 10;
+          flash(`${Number(key) * 10}% · ${fmtClock(el.currentTime * 1000)}`);
+        }
+      } else if (key === 'c' || key === 'C') {
+        handled();
+        toggleSubtitles();
+      } else if (key === 'a' || key === 'A') {
+        handled();
+        cycleAudio();
+      } else if (key === '>' || key === '<') {
+        handled();
+        const n = SPEEDS.indexOf(el.playbackRate);
+        const next = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (n < 0 ? 2 : n) + (key === '>' ? 1 : -1)))];
+        changeSpeed(next);
+      } else if (e.shiftKey && (key === 'N' || key === 'n')) {
+        handled();
+        go(index + 1, durMs() > 0 && posMs() / durMs() > 0.9);
+      } else if (e.shiftKey && (key === 'P' || key === 'p')) {
+        handled();
+        go(index - 1);
+      } else if (key === 'q' || key === 'Q') {
+        handled();
+        toggleQueue();
+      } else if (key === '?') {
+        handled();
+        setHelp((h) => !h);
+      }
     };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
+    window.addEventListener('keydown', k, true); // before the <video> element's own key handling
+    return () => window.removeEventListener('keydown', k, true);
   });
 
   // Save the resume point if the tab is closed mid-play.
@@ -200,6 +372,9 @@ export function Player({ req, onClose, onProgress }: {
     localStorage.setItem('ppm.autonext', autoNext ? '0' : '1');
   };
 
+  const selSub = info?.subtitles.find((s) => s.selected)?.id ?? '';
+  const selAudio = info?.audio.find((a) => a.selected)?.id ?? info?.audio[0]?.id ?? '';
+
   return (
     <div className="player">
       <div className="player-top">
@@ -209,16 +384,58 @@ export function Player({ req, onClose, onProgress }: {
           <strong>{item ? label(item) : ''}</strong>
           <span className="muted small"> · {index + 1} of {queue.length}</span>
         </div>
-        <button onClick={() => go(index - 1)} disabled={index === 0} title="Previous (Shift+P)">⏮ Prev</button>
-        <button onClick={() => go(index + 1, durMs() > 0 && posMs() / durMs() > 0.9)} disabled={index >= queue.length - 1} title="Next (Shift+N)">Next ⏭</button>
-        <label className="small nowrap">
-          <input type="checkbox" checked={autoNext} onChange={toggleAuto} /> Play next automatically
+        <button onClick={() => go(index - 1)} disabled={index === 0} title="Previous (Shift+P)">⏮</button>
+        <button onClick={() => go(index + 1, durMs() > 0 && posMs() / durMs() > 0.9)} disabled={index >= queue.length - 1} title="Next (Shift+N)">⏭</button>
+        {info && info.subtitles.length > 0 && (
+          <select value={selSub} onChange={(e) => setSubtitle(e.target.value)} title="Subtitles (C)" aria-label="Subtitles">
+            <option value="">CC off</option>
+            {info.subtitles.map((s) => (
+              <option key={s.id} value={s.id}>
+                CC: {s.title}{s.forced ? ' (forced)' : ''}{s.external ? ' · file' : ''}
+              </option>
+            ))}
+          </select>
+        )}
+        {info && info.audio.length > 1 && (
+          <select value={selAudio} onChange={(e) => setAudio(e.target.value)} title="Audio track (A)" aria-label="Audio track">
+            {info.audio.map((a) => (
+              <option key={a.id} value={a.id}>🔊 {a.title}</option>
+            ))}
+          </select>
+        )}
+        <select value={speed} onChange={(e) => changeSpeed(Number(e.target.value))} title="Speed (Shift+< / >)" aria-label="Speed">
+          {SPEEDS.map((s) => (
+            <option key={s} value={s}>{s}×</option>
+          ))}
+        </select>
+        <label className="small nowrap" title="Play the next item when this one ends">
+          <input type="checkbox" checked={autoNext} onChange={toggleAuto} /> Auto-next
         </label>
-        <button className={showQueue ? 'on' : ''} onClick={() => setShowQueue(!showQueue)}>☰ Queue</button>
+        <button className={showQueue ? 'on' : ''} onClick={toggleQueue} title="Queue (Q)">☰</button>
+        <button onClick={() => setHelp(!help)} title="Keyboard shortcuts (?)">?</button>
+        <button onClick={toggleFullscreen} title="Full screen (F)">⛶</button>
       </div>
       <div className="player-body">
-        <div className="player-video">
-          <video ref={video} controls autoPlay playsInline />
+        <div className="player-video" ref={stage}>
+          <video ref={video} controls autoPlay playsInline onDoubleClick={(e) => (e.preventDefault(), toggleFullscreen())}>
+            {info?.sidecar && <track key={info.sidecar} kind="subtitles" src={info.sidecar} srcLang={info.subtitles.find((s) => s.selected)?.language ?? 'en'} label="Subtitles" default />}
+          </video>
+          {osd && <div className="player-osd">{osd}</div>}
+          {help && (
+            <div className="player-help" onClick={() => setHelp(false)}>
+              <div className="player-help-box" onClick={(e) => e.stopPropagation()}>
+                <strong>Keyboard shortcuts</strong>
+                <table>
+                  <tbody>
+                    {SHORTCUTS.map(([k, d]) => (
+                      <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+                <button onClick={() => setHelp(false)}>Close</button>
+              </div>
+            </div>
+          )}
           {error && (
             <div className="banner error player-error">
               {error}
@@ -230,9 +447,11 @@ export function Player({ req, onClose, onProgress }: {
           {info && (
             <div className="player-meta muted small">
               {info.mode === 'direct' ? 'Direct play' : 'Converted by Plex'} · {[info.container, info.videoCodec, info.audioCodec].filter(Boolean).join(' / ')}
+              {info.burnedSubtitle && ' · subtitles drawn in by Plex'}
               {info.mode === 'direct' && !forceTranscode && (
                 <> · <button className="link" onClick={() => (setStartAt(posMs()), setForceTranscode(true))}>no picture or sound? convert it</button></>
               )}
+              {' · '}<button className="link" onClick={() => setHelp(true)}>shortcuts (?)</button>
             </div>
           )}
         </div>

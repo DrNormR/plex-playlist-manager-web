@@ -7,6 +7,7 @@ import { AddItemsDialog } from '../components/AddItemsDialog';
 import { TargetPicker } from '../components/TargetPicker';
 import { Thumb } from '../components/Thumb';
 import { ArtworkDialog } from '../components/ArtworkDialog';
+import { TitlePanel } from '../components/TitlePanel';
 import { RenameDialog } from './PlaylistsPage';
 import { cmpText, plural } from '../util';
 
@@ -16,6 +17,8 @@ export function CollectionsPage() {
   const { acct, notify, busy, confirmLeave } = useApp();
   const acctId = acct!.id;
   const [libs, setLibs] = useState<Library[]>([]);
+  const [focus, setFocus] = useState<Item | null>(null);
+  const openItem = useCallback((i: Item) => setFocus(i), []);
   const [sec, setSec] = useState(() => localStorage.getItem(`ppm.lib.${acctId}`) ?? '');
   const [lists, setLists] = useState<Collection[] | null>(null);
   const [error, setError] = useState('');
@@ -183,6 +186,8 @@ export function CollectionsPage() {
             }}
             onAddClick={() => setDialog('add')}
             onCopySelected={(items) => setDialog({ copy: items })}
+            onOpenItem={openItem}
+            openKey={focus?.ratingKey}
             header={
               <div className="title-row">
                 <h1>{c.title}</h1>
@@ -199,6 +204,15 @@ export function CollectionsPage() {
           />
         )}
       </main>
+
+      {focus && (
+        <aside className="sidebar sidebar-right">
+          <div className="panel-close">
+            <button className="icon" onClick={() => setFocus(null)} title="Close details">✕</button>
+          </div>
+          <TitlePanel key={focus.ratingKey} item={focus} onReplaced={(_old, fresh) => setFocus(fresh)} onItemChanged={() => c && loadOpen(c.ratingKey)} />
+        </aside>
+      )}
 
       {dialog === 'add' && open && (
         <AddItemsDialog

@@ -3,6 +3,7 @@ import { api, errMsg } from '../api';
 import { useApp } from '../ctx';
 import { CastDialog, PlayBar } from '../components/PlayControls';
 import { Player, type PlayRequest } from '../components/Player';
+import { TitlePanel } from '../components/TitlePanel';
 import type { Item, Playlist } from '../types';
 import { ItemEditor } from '../components/ItemEditor';
 import { AddItemsDialog } from '../components/AddItemsDialog';
@@ -27,6 +28,8 @@ export function PlaylistsPage() {
   const [open, setOpen] = useState<{ playlist: Playlist; items: Item[] } | null>(null);
   const [playing, setPlaying] = useState<PlayRequest | null>(null);
   const [casting, setCasting] = useState<{ preset?: number } | null>(null);
+  const [focus, setFocus] = useState<Item | null>(null);
+  const openItem = useCallback((i: Item) => setFocus(i), []);
   const [loadingOpen, setLoadingOpen] = useState(false);
   const [dialog, setDialog] = useState<null | { t: 'add' } | { t: 'copyItems'; items: Item[] } | { t: 'copyLists'; ids: string[] } | { t: 'rename' } | { t: 'art' }>(null);
 
@@ -173,6 +176,8 @@ export function PlaylistsPage() {
             }}
             onAddClick={() => setDialog({ t: 'add' })}
             onCopySelected={(items) => setDialog({ t: 'copyItems', items })}
+            onOpenItem={openItem}
+            openKey={focus?.ratingKey}
             onPlayFrom={(it) => {
               const n = open.items.findIndex((x) => x.playlistItemID === it.playlistItemID);
               if (n >= 0) setPlaying({ queue: open.items, index: n, offset: open.items[n].viewOffset ?? 0, title: p.title });
@@ -200,6 +205,20 @@ export function PlaylistsPage() {
           />
         )}
       </main>
+
+      {focus && (
+        <aside className="sidebar sidebar-right">
+          <div className="panel-close">
+            <button className="icon" onClick={() => setFocus(null)} title="Close details">✕</button>
+          </div>
+          <TitlePanel
+            key={focus.ratingKey}
+            item={focus}
+            onReplaced={(_old, fresh) => setFocus(fresh)}
+            onItemChanged={() => open && loadOpen(open.playlist.ratingKey)}
+          />
+        </aside>
+      )}
 
       {playing && (
         <Player
