@@ -13,7 +13,10 @@ import { Thumb } from '../components/Thumb';
 import { ArtworkDialog } from '../components/ArtworkDialog';
 import { cmpText, fmtDuration, plural } from '../util';
 
-type ListSort = 'name' | 'size' | 'updated';
+type ListSort = 'name' | 'size' | 'updated' | 'watched' | 'created';
+const SORTS: ListSort[] = ['name', 'size', 'updated', 'watched', 'created'];
+/** Plex sets "last viewed" when a playlist is made, so only a later time counts as played. */
+const playedAt = (p: Playlist) => (p.lastViewedAt && p.addedAt && p.lastViewedAt - p.addedAt > 60 ? p.lastViewedAt : 0);
 
 export function PlaylistsPage() {
   const { acct, notify, busy, confirmLeave } = useApp();
@@ -21,7 +24,14 @@ export function PlaylistsPage() {
   const [lists, setLists] = useState<Playlist[] | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('');
-  const [sort, setSort] = useState<ListSort>('name');
+  const [sort, setSortState] = useState<ListSort>(() => {
+    const v = localStorage.getItem('ppm.playlistSort') as ListSort | null;
+    return v && SORTS.includes(v) ? v : 'name';
+  });
+  const setSort = (v: ListSort) => {
+    setSortState(v);
+    localStorage.setItem('ppm.playlistSort', v);
+  };
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(() => localStorage.getItem(`ppm.pl.${acctId}`));
@@ -78,6 +88,8 @@ export function PlaylistsPage() {
     if (sort === 'name') l.sort((a, b) => cmpText(a.title, b.title));
     if (sort === 'size') l.sort((a, b) => b.leafCount - a.leafCount);
     if (sort === 'updated') l.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    if (sort === 'watched') l.sort((a, b) => playedAt(b) - playedAt(a) || cmpText(a.title, b.title));
+    if (sort === 'created') l.sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
     return l;
   }, [lists, filter, sort, typeFilter]);
 
@@ -123,6 +135,8 @@ export function PlaylistsPage() {
               <option value="name">Name</option>
               <option value="size">Most items</option>
               <option value="updated">Recently changed</option>
+              <option value="watched">Recently watched</option>
+              <option value="created">Recently created</option>
             </select>
             <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Playlist type">
               <option value="all">All types</option>
