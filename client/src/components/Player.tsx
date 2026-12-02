@@ -6,6 +6,7 @@ import type { Item, PlayInfo } from '../types';
 import { Thumb } from './Thumb';
 import { fmtClock, fmtDuration } from '../util';
 import { isFinished } from '../resume';
+import { UpNext, pickNext, type UpNextChoice } from './UpNext';
 
 export interface PlayRequest {
   queue: Item[];
@@ -68,6 +69,10 @@ export function Player({ req, onClose, onProgress }: {
   const lastSub = useRef<string>('');
   const lastReport = useRef(0);
   const [queue, setQueue] = useState(req.queue);
+  // A title played on its own can carry on into a playlist it's in.
+  const [title, setTitle] = useState(req.title);
+  const [upNext, setUpNext] = useState<UpNextChoice | null>(null);
+  const single = queue.length === 1 && !title;
   const item = queue[index];
 
   const posMs = () => Math.round((video.current?.currentTime ?? 0) * 1000);
@@ -168,8 +173,12 @@ export function Player({ req, onClose, onProgress }: {
       } else if (item && (video.current?.currentTime ?? 0) > 5) {
         report('stopped');
       }
+      if (n === index + 1 && n >= queue.length && upNext && item) {
+        continueInto(upNext, finishedCurrent);
+        return;
+      }
       if (n < 0 || n >= queue.length) {
-        if (finishedCurrent) notify('End of the playlist', 'ok');
+        if (finishedCurrent) notify(single ? 'Finished' : 'End of the playlist', 'ok');
         onClose();
         return;
       }
@@ -179,7 +188,7 @@ export function Player({ req, onClose, onProgress }: {
       setStartAt(q.viewOffset && !isFinished(q) ? q.viewOffset : 0);
       setIndex(n);
     },
-    [acctId, item, queue, report, onClose, onProgress, notify, index],
+    [acctId, item, queue, report, onClose, onProgress, notify, index, upNext, single], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // Element events: progress reports, auto-next.
@@ -206,6 +215,30 @@ export function Player({ req, onClose, onProgress }: {
       el.removeEventListener('ended', onEnded);
     };
   }, [report, autoNext, go, index, acctId, item, onProgress]);
+
+  /** Switch from a single title to the chosen playlist, and play on from there. */
+  const continueInto = async (c: UpNextChoice, finished: boolean) => {
+    const cur = item;
+    try {
+      const { playlist, items } = await api.playlist(acctId, c.playlistId);
+      const { items: marked, target } = pickNext(items, cur, c.mode, finished);
+      if (!target) {
+        notify(`Nothing left to play in “${playlist.title}”`, 'ok');
+        onClose();
+        return;
+      }
+      setQueue(marked);
+      setTitle(playlist.title);
+      setUpNext(null);
+      setForceTranscode(false);
+      setStartAt(target.offset);
+      setIndex(target.index);
+      notify(`Continuing with “${playlist.title}”`, 'ok');
+    } catch (e) {
+      notify(errMsg(e), 'error');
+      onClose();
+    }
+  };
 
   const close = () => {
     if ((video.current?.currentTime ?? 0) > 5) report('stopped');
@@ -380,12 +413,13 @@ export function Player({ req, onClose, onProgress }: {
       <div className="player-top">
         <button onClick={close} title="Close (Esc)">✕ Close</button>
         <div className="grow ellipsis">
-          {req.title && <span className="muted">{req.title} · </span>}
+          {title && <span className="muted">{title} · </span>}
           <strong>{item ? label(item) : ''}</strong>
-          <span className="muted small"> · {index + 1} of {queue.length}</span>
+          {!single && <span className="muted small"> · {index + 1} of {queue.length}</span>}
+          {single && upNext && <span className="muted small"> · then “{upNext.title}”</span>}
         </div>
         <button onClick={() => go(index - 1)} disabled={index === 0} title="Previous (Shift+P)">⏮</button>
-        <button onClick={() => go(index + 1, durMs() > 0 && posMs() / durMs() > 0.9)} disabled={index >= queue.length - 1} title="Next (Shift+N)">⏭</button>
+        <button onClick={() => go(index + 1, durMs() > 0 && posMs() / durMs() > 0.9)} disabled={index >= queue.length - 1 && !upNext} title={single && upNext ? `Continue with “${upNext.title}” (Shift+N)` : 'Next (Shift+N)'}>⏭</button>
         {info && info.subtitles.length > 0 && (
           <select value={selSub} onChange={(e) => setSubtitle(e.target.value)} title="Subtitles (C)" aria-label="Subtitles">
             <option value="">CC off</option>
@@ -455,7 +489,12 @@ export function Player({ req, onClose, onProgress }: {
             </div>
           )}
         </div>
-        {showQueue && (
+        {showQueue && single && item && (
+          <div className="player-queue">
+            <UpNext acctId={acctId} item={item} choice={upNext} onChoice={setUpNext} />
+          </div>
+        )}
+        {showQueue && !single && (
           <div className="player-queue">
             {queue.map((q, n) => (
               <button key={`${q.ratingKey}-${n}`} className={`pq-item ${n === index ? 'on' : ''}`} onClick={() => n !== index && go(n)}>

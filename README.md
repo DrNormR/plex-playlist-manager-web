@@ -74,7 +74,7 @@ fighting the Plex UI. It replaces the old WinForms
 - **📺 Cast…** sends the playlist to a TV or Plex app signed in to the same profile, starting from the same resume point, and the device carries on through the playlist.
   - The Plex app has to be open on the device.
   - Some newer Plex apps don't accept remote control.
-- **▶ Play / Resume** in the title side panel plays a single movie or episode.
+- **▶ Play / Resume** in the title side panel plays a single movie or episode. Its **Up next** panel lists the playlists the title is in: pick one in advance and, when the title ends (or you press Next), the player carries on in that playlist, either with the item after this title or from the playlist's resume point.
 - **Subtitles and audio tracks:** pick them in the player's top bar (C toggles subtitles, A switches audio). The choice is saved in Plex for that profile, like choosing it in Plex.
   - Separate `.srt`/`.ass` subtitle files are shown by the browser.
   - Subtitles inside the video file (and image subtitles like PGS) are drawn into the picture by Plex, which means converting the video.

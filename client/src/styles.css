@@ -440,3 +440,11 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .row .thumb-link { cursor: pointer; line-height: 0; }
 .row.open { box-shadow: inset 3px 0 0 var(--accent); }
 .panel-close { display: flex; justify-content: flex-end; padding: 4px 6px 0; }
+
+/* up next (single titles) */
+.upnext { display: flex; flex-direction: column; gap: 6px; padding: 4px; }
+.upnext-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.upnext-opt { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.upnext-opt:hover { background: #1c1c1c; }
+.upnext-opt.on { border-color: var(--accent); background: var(--sel); }
+.upnext-mode { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 8px; border-top: 1px solid #222; font-size: 13px; }
