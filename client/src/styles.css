@@ -448,3 +448,29 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .upnext-opt:hover { background: #1c1c1c; }
 .upnext-opt.on { border-color: var(--accent); background: var(--sel); }
 .upnext-mode { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 8px; border-top: 1px solid #222; font-size: 13px; }
+
+/* own player controls */
+.player-video { outline: none; }
+.player-video video { outline: none; cursor: pointer; }
+.player-video.idle, .player-video.idle video { cursor: none; }
+.pc { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.35s; z-index: 2; }
+.pc.hide { opacity: 0; }
+.pc.hide * { pointer-events: none !important; }
+.pc-top { pointer-events: auto; padding: 14px 18px 30px; background: linear-gradient(#000c, #0000); font-size: 15px; }
+.pc-bottom { pointer-events: auto; margin-top: auto; padding: 26px 14px 10px; background: linear-gradient(#0000, #000d); display: flex; flex-direction: column; gap: 6px; }
+.pc-row { display: flex; align-items: center; gap: 6px; }
+.pc-row button { background: transparent; border-color: transparent; color: #fff; font-size: 15px; padding: 4px 8px; }
+.pc-row button:hover:not(:disabled) { background: #ffffff22; }
+.pc-row button:disabled { opacity: 0.35; }
+.pc-row .pc-play { font-size: 20px; width: 42px; }
+.pc-row select { background: #000a; color: #fff; border-color: #ffffff33; max-width: 200px; }
+.pc-time { font-variant-numeric: tabular-nums; font-size: 13px; color: #ddd; margin-left: 6px; white-space: nowrap; }
+.pc-seek, .pc-vol { -webkit-appearance: none; appearance: none; height: 5px; border-radius: 3px; cursor: pointer; outline: none; }
+.pc-seek { width: 100%; background: linear-gradient(90deg, var(--accent) var(--played), #ffffff66 var(--played), #ffffff66 var(--buffered), #ffffff26 var(--buffered)); }
+.pc-seek:hover { height: 7px; }
+.pc-vol { width: 80px; background: #ffffff55; }
+.pc-seek::-webkit-slider-thumb, .pc-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #fff; border: none; }
+.pc-seek::-moz-range-thumb, .pc-vol::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: #fff; border: none; }
+.player-video:fullscreen .pc-row select { max-width: 260px; }
+.pv-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
+.pv-wrap video { flex: 1; width: 100%; height: 100%; min-height: 0; background: #000; }

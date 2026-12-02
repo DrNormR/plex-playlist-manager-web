@@ -68,6 +68,17 @@ export function Player({ req, onClose, onProgress }: {
   const osdTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastSub = useRef<string>('');
   const lastReport = useRef(0);
+  // Own controls (instead of the browser's): playback state mirrored for the overlay.
+  const [paused, setPaused] = useState(true);
+  const [time, setTime] = useState(0);
+  const [buffered, setBuffered] = useState(0);
+  const [vol, setVol] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [isFs, setIsFs] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const overControls = useRef(false);
+  const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [queue, setQueue] = useState(req.queue);
   // A title played on its own can carry on into a playlist it's in.
   const [title, setTitle] = useState(req.title);
@@ -242,7 +253,7 @@ export function Player({ req, onClose, onProgress }: {
 
   const close = () => {
     if ((video.current?.currentTime ?? 0) > 5) report('stopped');
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (fsElement()) exitFs();
     onProgress?.();
     onClose();
   };
@@ -298,10 +309,84 @@ export function Player({ req, onClose, onProgress }: {
     el.currentTime = Math.max(0, Math.min(total - 1, el.currentTime + sec));
     flash(`${sec > 0 ? '+' : '−'}${Math.abs(sec)} s · ${fmtClock(el.currentTime * 1000)}`);
   };
+  const fsElement = () => document.fullscreenElement ?? (document as any).webkitFullscreenElement;
+  const exitFs = () => (document.exitFullscreen ? document.exitFullscreen().catch(() => {}) : (document as any).webkitExitFullscreen?.());
   const toggleFullscreen = () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else stage.current?.requestFullscreen().catch(() => {});
+    if (fsElement()) exitFs();
+    else {
+      const el = stage.current as any;
+      if (el?.requestFullscreen) el.requestFullscreen().catch(() => {});
+      else el?.webkitRequestFullscreen?.();
+    }
   };
+
+  /** Show the controls and pointer, then hide them again after a quiet spell while playing. */
+  const poke = useCallback(() => {
+    setIdle(false);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => {
+      const el = video.current;
+      if (el && !el.paused && !overControls.current) setIdle(true);
+    }, 2500);
+  }, []);
+
+  // Mirror the element's state for the overlay, and track full screen.
+  useEffect(() => {
+    const el = video.current!;
+    const sync = () => {
+      setPaused(el.paused);
+      setTime(el.currentTime);
+      setVol(el.volume);
+      setMuted(el.muted);
+      const b = el.buffered;
+      setBuffered(b.length ? b.end(b.length - 1) : 0);
+    };
+    const onPause = () => {
+      sync();
+      setIdle(false); // keep the controls up while paused
+      clearTimeout(idleTimer.current);
+    };
+    const onPlay = () => {
+      sync();
+      poke();
+    };
+    const evs = ['timeupdate', 'progress', 'volumechange', 'loadedmetadata', 'durationchange', 'seeked'];
+    evs.forEach((e) => el.addEventListener(e, sync));
+    el.addEventListener('pause', onPause);
+    el.addEventListener('play', onPlay);
+    const onFs = () => {
+      setIsFs(!!fsElement());
+      poke();
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    return () => {
+      evs.forEach((e) => el.removeEventListener(e, sync));
+      el.removeEventListener('pause', onPause);
+      el.removeEventListener('play', onPlay);
+      document.removeEventListener('fullscreenchange', onFs);
+      document.removeEventListener('webkitfullscreenchange', onFs);
+      clearTimeout(idleTimer.current);
+    };
+  }, [poke]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const togglePlay = () => {
+    const el = video.current;
+    if (!el) return;
+    if (el.paused) el.play().catch(() => {});
+    else el.pause();
+  };
+  /** One click plays/pauses, a double click toggles full screen (without also pausing). */
+  const onVideoClick = () => {
+    clearTimeout(clickTimer.current);
+    clickTimer.current = setTimeout(togglePlay, 220);
+  };
+  const onVideoDoubleClick = () => {
+    clearTimeout(clickTimer.current);
+    toggleFullscreen();
+  };
+  /** Controls shouldn't keep focus (no focus box, and the keyboard shortcuts keep working). */
+  const noFocus = (e: { currentTarget: HTMLElement }) => e.currentTarget.blur();
   const toggleQueue = () => {
     setShowQueue((q) => {
       localStorage.setItem('ppm.player.queue', q ? '0' : '1');
@@ -312,7 +397,8 @@ export function Player({ req, onClose, onProgress }: {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t && ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName) && t.getAttribute('type') !== 'checkbox') return;
+      if (t && ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName) && !['checkbox', 'range'].includes(t.getAttribute('type') ?? '')) return;
+      poke();
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const el = video.current;
       if (!el) return;
@@ -325,7 +411,7 @@ export function Player({ req, onClose, onProgress }: {
       if (key === 'Escape') {
         handled();
         if (help) setHelp(false);
-        else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else if (fsElement()) exitFs();
         else close();
       } else if (key === ' ' || key === 'k' || key === 'K') {
         handled();
@@ -420,41 +506,111 @@ export function Player({ req, onClose, onProgress }: {
         </div>
         <button onClick={() => go(index - 1)} disabled={index === 0} title="Previous (Shift+P)">⏮</button>
         <button onClick={() => go(index + 1, durMs() > 0 && posMs() / durMs() > 0.9)} disabled={index >= queue.length - 1 && !upNext} title={single && upNext ? `Continue with “${upNext.title}” (Shift+N)` : 'Next (Shift+N)'}>⏭</button>
-        {info && info.subtitles.length > 0 && (
-          <select value={selSub} onChange={(e) => setSubtitle(e.target.value)} title="Subtitles (C)" aria-label="Subtitles">
-            <option value="">CC off</option>
-            {info.subtitles.map((s) => (
-              <option key={s.id} value={s.id}>
-                CC: {s.title}{s.forced ? ' (forced)' : ''}{s.external ? ' · file' : ''}
-              </option>
-            ))}
-          </select>
-        )}
-        {info && info.audio.length > 1 && (
-          <select value={selAudio} onChange={(e) => setAudio(e.target.value)} title="Audio track (A)" aria-label="Audio track">
-            {info.audio.map((a) => (
-              <option key={a.id} value={a.id}>🔊 {a.title}</option>
-            ))}
-          </select>
-        )}
-        <select value={speed} onChange={(e) => changeSpeed(Number(e.target.value))} title="Speed (Shift+< / >)" aria-label="Speed">
-          {SPEEDS.map((s) => (
-            <option key={s} value={s}>{s}×</option>
-          ))}
-        </select>
         <label className="small nowrap" title="Play the next item when this one ends">
           <input type="checkbox" checked={autoNext} onChange={toggleAuto} /> Auto-next
         </label>
         <button className={showQueue ? 'on' : ''} onClick={toggleQueue} title="Queue (Q)">☰</button>
         <button onClick={() => setHelp(!help)} title="Keyboard shortcuts (?)">?</button>
-        <button onClick={toggleFullscreen} title="Full screen (F)">⛶</button>
       </div>
       <div className="player-body">
-        <div className="player-video" ref={stage}>
-          <video ref={video} controls autoPlay playsInline onDoubleClick={(e) => (e.preventDefault(), toggleFullscreen())}>
+        <div
+          className={`player-video ${idle ? 'idle' : ''}`}
+          ref={stage}
+          onMouseMove={poke}
+          onTouchStart={poke}
+        >
+          <div className="pv-wrap">
+          <video ref={video} autoPlay playsInline onClick={onVideoClick} onDoubleClick={onVideoDoubleClick}>
             {info?.sidecar && <track key={info.sidecar} kind="subtitles" src={info.sidecar} srcLang={info.subtitles.find((s) => s.selected)?.language ?? 'en'} label="Subtitles" default />}
           </video>
           {osd && <div className="player-osd">{osd}</div>}
+          <div className={`pc ${idle ? 'hide' : ''}`}>
+            {isFs && (
+              <div className="pc-top">
+                {title && <span className="muted">{title} · </span>}
+                <strong>{item ? label(item) : ''}</strong>
+              </div>
+            )}
+            <div className="pc-bottom" onMouseEnter={() => (overControls.current = true)} onMouseLeave={() => ((overControls.current = false), poke())}>
+              {(() => {
+                const total = Number.isFinite(video.current?.duration) && video.current?.duration ? video.current.duration : durMs() / 1000;
+                const pct = (x: number) => (total ? Math.min(100, (x / total) * 100) : 0);
+                return (
+                  <>
+                    <input
+                      type="range"
+                      className="pc-seek"
+                      min={0}
+                      max={total || 1}
+                      step={0.5}
+                      value={Math.min(time, total || 1)}
+                      onChange={(e) => {
+                        if (video.current) video.current.currentTime = Number(e.target.value);
+                        setTime(Number(e.target.value));
+                      }}
+                      onPointerUp={noFocus}
+                      aria-label="Position"
+                      style={{ '--played': `${pct(time)}%`, '--buffered': `${pct(buffered)}%` } as React.CSSProperties}
+                    />
+                    <div className="pc-row">
+                      {queue.length > 1 && (
+                        <button onClick={() => go(index - 1)} onMouseUp={noFocus} disabled={index === 0} title="Previous (Shift+P)">⏮</button>
+                      )}
+                      <button onClick={() => seekBy(-10)} onMouseUp={noFocus} title="Back 10 seconds (←)">↺ 10</button>
+                      <button className="pc-play" onClick={togglePlay} onMouseUp={noFocus} title="Play / pause (Space)">{paused ? '▶' : '⏸'}</button>
+                      <button onClick={() => seekBy(30)} onMouseUp={noFocus} title="Forward 30 seconds (→)">30 ↻</button>
+                      {(queue.length > 1 || upNext) && (
+                        <button onClick={() => go(index + 1, durMs() > 0 && posMs() / durMs() > 0.9)} onMouseUp={noFocus} disabled={index >= queue.length - 1 && !upNext} title="Next (Shift+N)">⏭</button>
+                      )}
+                      <button onClick={() => video.current && (video.current.muted = !video.current.muted)} onMouseUp={noFocus} title="Mute (M)">
+                        {muted || vol === 0 ? '🔇' : vol < 0.5 ? '🔉' : '🔊'}
+                      </button>
+                      <input
+                        type="range"
+                        className="pc-vol"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={muted ? 0 : vol}
+                        onChange={(e) => {
+                          if (!video.current) return;
+                          video.current.muted = false;
+                          video.current.volume = Number(e.target.value);
+                        }}
+                        onPointerUp={noFocus}
+                        aria-label="Volume"
+                      />
+                      <span className="pc-time">{fmtClock(time * 1000)} / {fmtClock(total * 1000)}</span>
+                      <span className="spacer" />
+                      {info && info.subtitles.length > 0 && (
+                        <select value={selSub} onChange={(e) => (setSubtitle(e.target.value), e.target.blur())} title="Subtitles (C)" aria-label="Subtitles">
+                          <option value="">CC off</option>
+                          {info.subtitles.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              CC: {x.title}{x.forced ? ' (forced)' : ''}{x.external ? ' · file' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {info && info.audio.length > 1 && (
+                        <select value={selAudio} onChange={(e) => (setAudio(e.target.value), e.target.blur())} title="Audio track (A)" aria-label="Audio track">
+                          {info.audio.map((a) => (
+                            <option key={a.id} value={a.id}>🔊 {a.title}</option>
+                          ))}
+                        </select>
+                      )}
+                      <select value={speed} onChange={(e) => (changeSpeed(Number(e.target.value)), e.target.blur())} title="Speed (Shift+< / >)" aria-label="Speed">
+                        {SPEEDS.map((x) => (
+                          <option key={x} value={x}>{x}×</option>
+                        ))}
+                      </select>
+                      <button onClick={toggleFullscreen} onMouseUp={noFocus} title="Full screen (F)">{isFs ? '🗗' : '⛶'}</button>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
           {help && (
             <div className="player-help" onClick={() => setHelp(false)}>
               <div className="player-help-box" onClick={(e) => e.stopPropagation()}>
@@ -478,6 +634,7 @@ export function Player({ req, onClose, onProgress }: {
               )}
             </div>
           )}
+          </div>
           {info && (
             <div className="player-meta muted small">
               {info.mode === 'direct' ? 'Direct play' : 'Converted by Plex'} · {[info.container, info.videoCodec, info.audioCodec].filter(Boolean).join(' / ')}
