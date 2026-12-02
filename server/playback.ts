@@ -250,6 +250,14 @@ export function registerPlaybackRoutes(
     res.json({ ok: true });
   });
 
+  /** Odd player events (e.g. an "ended" before anything played), written to the server log. */
+  router.post('/play/:rk/log', (req, res) => {
+    const event = String(req.body?.event ?? '').slice(0, 40).replace(/[^\w-]/g, '');
+    const detail = JSON.stringify(req.body?.detail ?? {}).slice(0, 500);
+    console.log(`[player] ${new Date().toISOString()} ${account(req).name} item ${String(req.params.rk).replace(/\D/g, '')}: ${event} ${detail}`);
+    res.json({ ok: true });
+  });
+
   /** Stop a transcode session when the player closes or moves on. */
   router.post('/play/stop', async (req, res) => {
     const session = String(req.body?.session ?? '');

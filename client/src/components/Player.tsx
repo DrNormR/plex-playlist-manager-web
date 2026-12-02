@@ -68,6 +68,15 @@ export function Player({ req, onClose, onProgress }: {
   const osdTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastSub = useRef<string>('');
   const lastReport = useRef(0);
+  // Each load of an item gets a number, so late events from an earlier item can't act on this one.
+  const loadId = useRef(0);
+  const loadStart = useRef(0);
+  /** Seconds actually played during this load (seeks don't count). */
+  const played = useRef({ last: -1, total: 0 });
+  /** When the user last jumped (seek bar, arrows, number keys): an "ended" right after that is real. */
+  const userSeekAt = useRef(0);
+  const seekLoad = useRef(-1);
+  const retried = useRef(0);
   // Own controls (instead of the browser's): playback state mirrored for the overlay.
   const [paused, setPaused] = useState(true);
   const [time, setTime] = useState(0);
@@ -113,6 +122,12 @@ export function Player({ req, onClose, onProgress }: {
     let live = true;
     setError('');
     const el = video.current!;
+    const myLoad = ++loadId.current;
+    loadStart.current = Date.now();
+    played.current = { last: -1, total: 0 };
+    setTime(startAt / 1000);
+    setBuffered(0);
+    let onMeta: (() => void) | null = null;
     hls.current?.destroy();
     hls.current = null;
     el.removeAttribute('src');
@@ -125,7 +140,11 @@ export function Player({ req, onClose, onProgress }: {
         if (sub) lastSub.current = sub.id;
         const offsetSec = startAt / 1000;
         const seekWhenReady = () => {
-          if (offsetSec) el.addEventListener('loadedmetadata', () => (el.currentTime = offsetSec), { once: true });
+          if (!offsetSec) return;
+          onMeta = () => {
+            if (loadId.current === myLoad) el.currentTime = offsetSec;
+          };
+          el.addEventListener('loadedmetadata', onMeta, { once: true });
         };
         if (i.mode === 'hls' && !el.canPlayType('application/vnd.apple.mpegurl')) {
           const { default: Hls } = await import('hls.js'); // loaded only when needed
@@ -150,6 +169,8 @@ export function Player({ req, onClose, onProgress }: {
     );
     return () => {
       live = false;
+      // Never let this item's resume jump land on the next one.
+      if (onMeta) el.removeEventListener('loadedmetadata', onMeta);
     };
   }, [acctId, item, startAt, forceTranscode, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -194,6 +215,7 @@ export function Player({ req, onClose, onProgress }: {
         return;
       }
       setForceTranscode(false);
+      retried.current = 0;
       // Pick the next item up where it was left, if it's partly watched.
       const q = queue[n];
       setStartAt(q.viewOffset && !isFinished(q) ? q.viewOffset : 0);
@@ -206,11 +228,33 @@ export function Player({ req, onClose, onProgress }: {
   useEffect(() => {
     const el = video.current!;
     const onTime = () => {
+      const t = el.currentTime;
+      const pl = played.current;
+      if (pl.last >= 0 && !el.paused && t > pl.last && t - pl.last < 2) pl.total += (t - pl.last) / (el.playbackRate || 1);
+      pl.last = t;
       if (Date.now() - lastReport.current > REPORT_MS && !el.paused) report('playing');
     };
     const onPause = () => !el.ended && report('paused');
     const onPlay = () => report('playing');
     const onEnded = () => {
+      const dur = durMs() / 1000;
+      const genuine =
+        played.current.total >= Math.min(20, (dur || 40) * 0.5) || // it really played
+        Date.now() - userSeekAt.current < 4000; // or the user jumped to the end
+      if (!genuine) {
+        // The browser said "ended" without the item playing (seen right after an item change).
+        // Don't mark it watched or skip it: try again once, then stop with a message.
+        const detail = { pos: Math.round(el.currentTime), dur: Math.round(dur), played: Math.round(played.current.total), loadAgeMs: Date.now() - loadStart.current, retry: retried.current, mode: info?.mode };
+        api.playerLog(acctId, item.ratingKey, 'false-ended', detail).catch(() => {});
+        if (retried.current < 1) {
+          retried.current++;
+          setReload((r) => r + 1);
+        } else {
+          el.pause();
+          setError('This item stopped as soon as it started. Press ▶ to try again, or ⏭ to skip it.');
+        }
+        return;
+      }
       report('stopped');
       if (autoNext) go(index + 1, true);
       else api.setWatched(acctId, [item.ratingKey], true).then(() => onProgress?.(), () => {});
@@ -225,7 +269,7 @@ export function Player({ req, onClose, onProgress }: {
       el.removeEventListener('play', onPlay);
       el.removeEventListener('ended', onEnded);
     };
-  }, [report, autoNext, go, index, acctId, item, onProgress]);
+  }, [report, autoNext, go, index, acctId, item, onProgress, info]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Switch from a single title to the chosen playlist, and play on from there. */
   const continueInto = async (c: UpNextChoice, finished: boolean) => {
@@ -306,6 +350,7 @@ export function Player({ req, onClose, onProgress }: {
     const el = video.current;
     if (!el) return;
     const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000 || Infinity;
+    userSeekAt.current = Date.now();
     el.currentTime = Math.max(0, Math.min(total - 1, el.currentTime + sec));
     flash(`${sec > 0 ? '+' : '−'}${Math.abs(sec)} s · ${fmtClock(el.currentTime * 1000)}`);
   };
@@ -350,10 +395,12 @@ export function Player({ req, onClose, onProgress }: {
       sync();
       poke();
     };
+    const onPlaying = () => setError(''); // e.g. after "Press ▶ to try again"
     const evs = ['timeupdate', 'progress', 'volumechange', 'loadedmetadata', 'durationchange', 'seeked'];
     evs.forEach((e) => el.addEventListener(e, sync));
     el.addEventListener('pause', onPause);
     el.addEventListener('play', onPlay);
+    el.addEventListener('playing', onPlaying);
     const onFs = () => {
       setIsFs(!!fsElement());
       poke();
@@ -364,6 +411,7 @@ export function Player({ req, onClose, onProgress }: {
       evs.forEach((e) => el.removeEventListener(e, sync));
       el.removeEventListener('pause', onPause);
       el.removeEventListener('play', onPlay);
+      el.removeEventListener('playing', onPlaying);
       document.removeEventListener('fullscreenchange', onFs);
       document.removeEventListener('webkitfullscreenchange', onFs);
       clearTimeout(idleTimer.current);
@@ -440,6 +488,7 @@ export function Player({ req, onClose, onProgress }: {
         handled();
         const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000;
         if (total) {
+          userSeekAt.current = Date.now();
           el.currentTime = (total * Number(key)) / 10;
           flash(`${Number(key) * 10}% · ${fmtClock(el.currentTime * 1000)}`);
         }
@@ -544,11 +593,15 @@ export function Player({ req, onClose, onProgress }: {
                       max={total || 1}
                       step={0.5}
                       value={Math.min(time, total || 1)}
+                      onPointerDown={() => (seekLoad.current = loadId.current)}
                       onChange={(e) => {
+                        // Only a drag that started on this item moves it (not one still held from the last).
+                        if (seekLoad.current !== loadId.current) return;
+                        userSeekAt.current = Date.now();
                         if (video.current) video.current.currentTime = Number(e.target.value);
                         setTime(Number(e.target.value));
                       }}
-                      onPointerUp={noFocus}
+                      onPointerUp={(e) => ((seekLoad.current = -1), noFocus(e))}
                       aria-label="Position"
                       style={{ '--played': `${pct(time)}%`, '--buffered': `${pct(buffered)}%` } as React.CSSProperties}
                     />
