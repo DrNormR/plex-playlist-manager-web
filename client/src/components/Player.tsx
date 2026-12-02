@@ -558,6 +558,7 @@ export function Player({ req, onClose, onProgress }: {
                       )}
                       <button onClick={() => seekBy(-10)} onMouseUp={noFocus} title="Back 10 seconds (←)">↺ 10</button>
                       <button className="pc-play" onClick={togglePlay} onMouseUp={noFocus} title="Play / pause (Space)">{paused ? '▶' : '⏸'}</button>
+                      <button onClick={close} onMouseUp={noFocus} title="Stop and close the player (Esc)">⏹</button>
                       <button onClick={() => seekBy(30)} onMouseUp={noFocus} title="Forward 30 seconds (→)">30 ↻</button>
                       {(queue.length > 1 || upNext) && (
                         <button onClick={() => go(index + 1, durMs() > 0 && posMs() / durMs() > 0.9)} onMouseUp={noFocus} disabled={index >= queue.length - 1 && !upNext} title="Next (Shift+N)">⏭</button>
