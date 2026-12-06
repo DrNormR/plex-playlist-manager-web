@@ -6,6 +6,9 @@ import { Thumb } from './Thumb';
 import { ArtworkDialog } from './ArtworkDialog';
 import { EditDialog, type EditTab } from './EditDialog';
 import { Player, type PlayRequest } from './Player';
+import { VersionList, rememberVersion } from './VersionList';
+import { Modal } from './Modal';
+import type { MediaVersion } from '../types';
 import { AddModeSelect, resolveForAdd, useAddMode } from './addMode';
 import { entryMatcher, isGroupType, refreshIndexedPlaylist, updatePlaylistIndex, usePlaylistIndex } from './playlistIndex';
 import { TYPE_LABEL, cmpText, fmtClock, fmtDuration, plural } from '../util';
@@ -51,6 +54,7 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
   const canEditMeta = canManage;
   const [editTab, setEditTab] = useState<EditTab | null>(null);
   const [playing, setPlaying] = useState<PlayRequest | null>(null);
+  const [versions, setVersions] = useState<MediaVersion[] | null>(null);
   const { notify, busy } = useApp();
   const isWatched = isGroupType(item.type)
     ? !!shown.leafCount && (shown.viewedLeafCount ?? 0) >= shown.leafCount
@@ -70,6 +74,22 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
 
   return (
     <div className="membership">
+      {versions && (
+        <Modal title={`Play version: ${shown.displayTitle}`} onClose={() => setVersions(null)} wide>
+          {versions.length ? (
+            <VersionList
+              versions={versions}
+              onPick={(v) => {
+                setVersions(null);
+                rememberVersion(item.ratingKey, v.id);
+                setPlaying({ queue: [{ ...item, ...shown }], index: 0, offset: shown.viewOffset ?? 0, mediaId: v.id });
+              }}
+            />
+          ) : (
+            <div className="muted">Couldn't read the versions.</div>
+          )}
+        </Modal>
+      )}
       {playing && <Player req={playing} onClose={() => setPlaying(null)} onProgress={() => loadDetails().then((d) => d && onItemChanged?.(d))} />}
       <div className="member-head">
         <Thumb acct={acct!.id} path={shown.thumb} w={80} h={120} square={square} />
@@ -88,6 +108,15 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
               {['movie', 'episode', 'clip'].includes(item.type) && (
                 <button className="small-btn primary" onClick={() => setPlaying({ queue: [{ ...item, ...shown }], index: 0, offset: shown.viewOffset ?? 0 })} title={shown.viewOffset ? `Resume at ${fmtClock(shown.viewOffset)}` : 'Play'}>
                   ▶ {shown.viewOffset ? 'Resume' : 'Play'}
+                </button>
+              )}
+              {['movie', 'episode', 'clip'].includes(item.type) && (details?.versionCount ?? 0) > 1 && (
+                <button
+                  className="small-btn"
+                  onClick={() => api.playInfo(acct!.id, item.ratingKey).then((i) => setVersions(i.versions), () => setVersions([]))}
+                  title="Choose which file to play"
+                >
+                  Play version… ({details!.versionCount})
                 </button>
               )}
               {canEditMeta && <button className="small-btn" onClick={() => setEditTab('general')}>Edit…</button>}

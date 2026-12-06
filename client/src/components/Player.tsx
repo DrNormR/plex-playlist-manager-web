@@ -7,12 +7,15 @@ import { Thumb } from './Thumb';
 import { fmtClock, fmtDuration } from '../util';
 import { isFinished } from '../resume';
 import { UpNext, pickNext, type UpNextChoice } from './UpNext';
+import { VersionList, rememberVersion, rememberedVersion, versionLabel } from './VersionList';
 
 export interface PlayRequest {
   queue: Item[];
   index: number;
   /** Milliseconds into queue[index]. */
   offset: number;
+  /** Version (media id) to play for queue[index]; otherwise the one last chosen, or the first. */
+  mediaId?: string;
   /** Shown in the header, e.g. the playlist name. */
   title?: string;
 }
@@ -35,6 +38,7 @@ export const SHORTCUTS: [string, string][] = [
   ['Shift + < / >', 'Slower / faster'],
   ['Shift + N / P', 'Next / previous item'],
   ['Q', 'Show / hide the queue'],
+  ['I', 'File info and versions'],
   ['?', 'This help'],
   ['Esc', 'Leave full screen, or close'],
 ];
@@ -64,6 +68,8 @@ export function Player({ req, onClose, onProgress }: {
   const [showQueue, setShowQueue] = useState(() => localStorage.getItem('ppm.player.queue') !== '0');
   const [speed, setSpeed] = useState(() => Number(localStorage.getItem('ppm.player.speed')) || 1);
   const [help, setHelp] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
+  const [mediaId, setMediaId] = useState<string | undefined>(() => req.mediaId ?? rememberedVersion(req.queue[req.index]?.ratingKey ?? ''));
   const [osd, setOsd] = useState('');
   const osdTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastSub = useRef<string>('');
@@ -132,7 +138,7 @@ export function Player({ req, onClose, onProgress }: {
     hls.current = null;
     el.removeAttribute('src');
     el.load();
-    api.playInfo(acctId, item.ratingKey, forceTranscode).then(
+    api.playInfo(acctId, item.ratingKey, forceTranscode, mediaId).then(
       async (i) => {
         if (!live) return;
         setInfo(i);
@@ -172,7 +178,7 @@ export function Player({ req, onClose, onProgress }: {
       // Never let this item's resume jump land on the next one.
       if (onMeta) el.removeEventListener('loadedmetadata', onMeta);
     };
-  }, [acctId, item, startAt, forceTranscode, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [acctId, item, startAt, forceTranscode, reload, mediaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Stop the transcode session when leaving an item.
   useEffect(() => {
@@ -219,6 +225,7 @@ export function Player({ req, onClose, onProgress }: {
       // Pick the next item up where it was left, if it's partly watched.
       const q = queue[n];
       setStartAt(q.viewOffset && !isFinished(q) ? q.viewOffset : 0);
+      setMediaId(rememberedVersion(q.ratingKey));
       setIndex(n);
     },
     [acctId, item, queue, report, onClose, onProgress, notify, index, upNext, single], // eslint-disable-line react-hooks/exhaustive-deps
@@ -287,6 +294,7 @@ export function Player({ req, onClose, onProgress }: {
       setUpNext(null);
       setForceTranscode(false);
       setStartAt(target.offset);
+      setMediaId(rememberedVersion(marked[target.index].ratingKey));
       setIndex(target.index);
       notify(`Continuing with “${playlist.title}”`, 'ok');
     } catch (e) {
@@ -316,6 +324,19 @@ export function Player({ req, onClose, onProgress }: {
     } catch (e) {
       notify(errMsg(e), 'error');
     }
+  };
+  /** "Play Version": switch to another file of this title at the same spot, and remember it. */
+  const chooseVersion = (id: string) => {
+    if (!item || !info || id === info.mediaId) return;
+    rememberVersion(item.ratingKey, id);
+    const v = info.versions.find((x) => x.id === id);
+    const pos = posMs();
+    // Versions can differ in length (e.g. an extended cut); don't start past the new one's end.
+    setStartAt(v?.duration && pos > v.duration - 5000 ? 0 : pos);
+    setForceTranscode(false);
+    setMediaId(id);
+    setShowVersions(false);
+    flash(`Version ${(v?.index ?? 0) + 1}${v ? ` · ${versionLabel(v)}` : ''}`);
   };
   const subTitle = (id: string) => info?.subtitles.find((s) => s.id === id)?.title ?? 'Subtitles';
   const setSubtitle = (id: string) => {
@@ -459,6 +480,7 @@ export function Player({ req, onClose, onProgress }: {
       if (key === 'Escape') {
         handled();
         if (help) setHelp(false);
+        else if (showVersions) setShowVersions(false);
         else if (fsElement()) exitFs();
         else close();
       } else if (key === ' ' || key === 'k' || key === 'K') {
@@ -509,6 +531,9 @@ export function Player({ req, onClose, onProgress }: {
       } else if (e.shiftKey && (key === 'P' || key === 'p')) {
         handled();
         go(index - 1);
+      } else if (key === 'i' || key === 'I') {
+        handled();
+        setShowVersions((x) => !x);
       } else if (key === 'q' || key === 'Q') {
         handled();
         toggleQueue();
@@ -658,6 +683,14 @@ export function Player({ req, onClose, onProgress }: {
                           <option key={x} value={x}>{x}×</option>
                         ))}
                       </select>
+                      {info && info.versions.length > 1 && (
+                        <select value={info.mediaId} onChange={(e) => (chooseVersion(e.target.value), e.target.blur())} title="Play version" aria-label="Version">
+                          {info.versions.map((v) => (
+                            <option key={v.id} value={v.id}>Version {v.index + 1}: {versionLabel(v)}</option>
+                          ))}
+                        </select>
+                      )}
+                      <button className={showVersions ? 'on' : ''} onClick={() => setShowVersions((x) => !x)} onMouseUp={noFocus} title="File and version info (I)">ⓘ</button>
                       <button onClick={toggleFullscreen} onMouseUp={noFocus} title="Full screen (F)">{isFs ? '🗗' : '⛶'}</button>
                     </div>
                   </>
@@ -665,6 +698,18 @@ export function Player({ req, onClose, onProgress }: {
               })()}
             </div>
           </div>
+          {showVersions && info && (
+            <div className="player-help" onClick={() => setShowVersions(false)}>
+              <div className="player-help-box versions-box" onClick={(e) => e.stopPropagation()}>
+                <div className="version-title">
+                  <strong>{item ? label(item) : ''}</strong>
+                  <span className="muted small">{info.versions.length > 1 ? `${info.versions.length} versions` : '1 version'} · {info.mode === 'direct' ? 'playing directly' : 'converted by Plex'}</span>
+                </div>
+                <VersionList versions={info.versions} current={info.mediaId} onPick={(v) => chooseVersion(v.id)} />
+                <button onClick={() => setShowVersions(false)}>Close</button>
+              </div>
+            </div>
+          )}
           {help && (
             <div className="player-help" onClick={() => setHelp(false)}>
               <div className="player-help-box" onClick={(e) => e.stopPropagation()}>

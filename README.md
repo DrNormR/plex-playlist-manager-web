@@ -81,8 +81,11 @@ fighting the Plex UI. It replaces the old WinForms
 - **Keyboard shortcuts** (press **?** in the player for the list):
   - Space/K play/pause, F or double-click full screen, M mute.
   - ←/J back 10 s, →/L forward 30 s, ↑/↓ volume, 0–9 jump to 0–90%.
-  - Shift+&lt; / &gt; speed, Shift+N / P next/previous, Q queue, Esc.
+  - Shift+&lt; / &gt; speed, Shift+N / P next/previous, Q queue, I file info and versions, Esc.
 - Speed (0.5×–2×), volume and mute are remembered.
+- **Play version:** for titles with several files (versions), the title panel has **Play version…**, and the player has a version menu and an **ⓘ** panel (key **I**).
+  - Each version shows its file name and full path, run time, resolution, video and audio format, bitrate, size, container and edition.
+  - Switching versions keeps your place. The version you choose is remembered for that title.
 
 **Playlists**
 - Filter, sort, and bulk-select playlists. Bulk **delete**, or bulk **copy to another account** (in the same order).

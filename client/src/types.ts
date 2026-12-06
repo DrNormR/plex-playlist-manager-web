@@ -58,12 +58,36 @@ export interface PlayInfo {
   videoCodec?: string;
   audioCodec?: string;
   partId: string;
+  /** The version being played. */
+  mediaId: string;
+  versions: MediaVersion[];
   audio: { id: string; title: string; language?: string; codec?: string; selected: boolean; isDefault: boolean }[];
   subtitles: { id: string; title: string; language?: string; codec: string; forced: boolean; external: boolean; text: boolean; selected: boolean }[];
   /** URL of a WebVTT file for a selected separate subtitle file (direct play). */
   sidecar?: string;
   /** Subtitle stream Plex is drawing into the picture. */
   burnedSubtitle?: string;
+}
+
+export interface MediaVersion {
+  id: string;
+  index: number;
+  fileName: string;
+  file: string;
+  parts: number;
+  duration?: number;
+  size?: number;
+  container?: string;
+  videoCodec?: string;
+  videoResolution?: string;
+  width?: number;
+  height?: number;
+  videoFrameRate?: string;
+  audioCodec?: string;
+  audioChannels?: number;
+  bitrate?: number;
+  edition?: string;
+  title?: string;
 }
 
 export interface FolderPage {
@@ -158,6 +182,8 @@ export interface HomeUser {
 
 export interface ItemDetails extends Item {
   summary?: string;
+  /** How many versions (files) the title has. */
+  versionCount?: number;
   collections: string[];
   librarySectionID: string;
 }

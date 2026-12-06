@@ -42,6 +42,34 @@ function tracksOf(part: any) {
   return { audio, subtitles };
 }
 
+/** Every version (file) of a title, with what the "Play Version" list shows. */
+export function versionsOf(m: any) {
+  return ((m?.Media ?? []) as any[]).map((md, index) => {
+    const parts: any[] = md.Part ?? [];
+    const file = String(parts[0]?.file ?? '');
+    return {
+      id: String(md.id),
+      index,
+      fileName: file.split(/[\\/]/).pop() ?? '',
+      file,
+      parts: parts.length,
+      duration: (md.duration ?? parts.reduce((a: number, pt: any) => a + (pt.duration ?? 0), 0)) || undefined,
+      size: parts.reduce((a: number, pt: any) => a + (Number(pt.size) || 0), 0) || undefined,
+      container: md.container as string | undefined,
+      videoCodec: md.videoCodec as string | undefined,
+      videoResolution: md.videoResolution as string | undefined,
+      width: md.width as number | undefined,
+      height: md.height as number | undefined,
+      videoFrameRate: md.videoFrameRate as string | undefined,
+      audioCodec: md.audioCodec as string | undefined,
+      audioChannels: md.audioChannels as number | undefined,
+      bitrate: md.bitrate as number | undefined,
+      edition: (md.editionTitle ?? m.editionTitle) as string | undefined,
+      title: md.title as string | undefined,
+    };
+  });
+}
+
 /** SRT (or ASS) text to WebVTT for a <track> element. */
 export function toVtt(text: string, codec: string) {
   const t = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -102,7 +130,11 @@ export function registerPlaybackRoutes(
     const j = await p.get(`/library/metadata/${rk}`);
     const m = j?.MediaContainer?.Metadata?.[0];
     if (!m) throw new PlexError(404, 'Title not found');
-    const media = m.Media?.[0];
+    // "Play Version": a chosen version by media id, otherwise the first one (as Plex does).
+    const versions = versionsOf(m);
+    const wanted = String(req.query.media ?? '');
+    const mediaIndex = Math.max(0, versions.findIndex((v) => v.id === wanted));
+    const media = m.Media?.[mediaIndex];
     const part = media?.Part?.[0];
     if (!part?.key) throw new PlexError(400, 'This title has no playable file.');
     const base = `/api/a/${encodeURIComponent(String((req.params as Record<string, string>).acct))}/pms`;
@@ -124,7 +156,7 @@ export function registerPlaybackRoutes(
       mode = 'hls';
       const q = new URLSearchParams({
         path: `/library/metadata/${rk}`,
-        mediaIndex: '0',
+        mediaIndex: String(mediaIndex),
         partIndex: '0',
         protocol: 'hls',
         fastSeek: '1',
@@ -150,13 +182,15 @@ export function registerPlaybackRoutes(
       mode,
       url,
       session,
-      duration: m.duration ?? media?.duration,
+      duration: media?.duration ?? m.duration,
       viewOffset: m.viewOffset ?? 0,
       title: m.title,
       container: media?.container,
       videoCodec: media?.videoCodec,
       audioCodec: media?.audioCodec,
       partId: String(part.id),
+      mediaId: String(media.id),
+      versions,
       ...tracks,
       /** A selected separate text subtitle the page shows itself. */
       sidecar: sub && sub.external && sub.text && mode === 'direct' ? `/api/a/${encodeURIComponent(String((req.params as Record<string, string>).acct))}/play/subtitle/${sub.id}?codec=${encodeURIComponent(sub.codec)}` : undefined,

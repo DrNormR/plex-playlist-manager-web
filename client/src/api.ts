@@ -105,7 +105,12 @@ export const api = {
   imageSearch: (q: string, page = 0) =>
     call<{ results: WebImage[]; cached: boolean }>('GET', `/api/image-search?q=${encodeURIComponent(q)}&page=${page}`),
 
-  playInfo: (acct: string, rk: string, transcode = false) => call<PlayInfo>('GET', `${a(acct)}/play/${rk}${transcode ? '?transcode=1' : ''}`),
+  playInfo: (acct: string, rk: string, transcode = false, media?: string) => {
+    const q = new URLSearchParams();
+    if (transcode) q.set('transcode', '1');
+    if (media) q.set('media', media);
+    return call<PlayInfo>('GET', `${a(acct)}/play/${rk}${q.size ? `?${q}` : ''}`);
+  },
   timeline: (acct: string, rk: string, state: string, time: number, duration: number) =>
     call('POST', `${a(acct)}/play/${rk}/timeline`, { state, time, duration }),
   setStreams: (acct: string, partId: string, patch: { audioStreamID?: string; subtitleStreamID?: string }) =>

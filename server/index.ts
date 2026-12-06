@@ -600,6 +600,7 @@ acctRouter.get('/items/:rk', async (req, res) => {
     ...normItem(m),
     summary: m.summary as string | undefined,
     collections: ((m.Collection ?? []) as any[]).map((c) => String(c.tag)),
+    versionCount: (m.Media ?? []).length,
     librarySectionID: String(m.librarySectionID ?? j?.MediaContainer?.librarySectionID ?? ''),
   });
 });

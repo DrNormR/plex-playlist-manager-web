@@ -474,3 +474,15 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .player-video:fullscreen .pc-row select { max-width: 260px; }
 .pv-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
 .pv-wrap video { flex: 1; width: 100%; height: 100%; min-height: 0; background: #000; }
+
+/* play version */
+.versions-box { max-width: min(760px, 92vw); max-height: 85%; overflow: auto; }
+.version-title { display: flex; flex-direction: column; gap: 2px; }
+.versions { display: flex; flex-direction: column; gap: 10px; }
+.version { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.version.on { border-color: var(--accent); background: var(--sel); }
+.version-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.version-table td { padding: 2px 12px 2px 0; font-size: 13px; vertical-align: top; }
+.version-table td:first-child { color: var(--muted); white-space: nowrap; }
+.version-file { word-break: break-all; }
+.pc-row button.on { background: #ffffff33; }
