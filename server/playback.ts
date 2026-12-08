@@ -71,6 +71,29 @@ export function versionsOf(m: any) {
 }
 
 /** SRT (or ASS) text to WebVTT for a <track> element. */
+/** Frames per second of a version's video, from the stream (exact) or Plex's label (e.g. "24p"). */
+export function fpsOf(media: any): number | undefined {
+  const vs = (media?.Part?.[0]?.Stream ?? []).find((s: any) => s.streamType === 1);
+  const exact = Number(vs?.frameRate);
+  if (exact > 0) return exact;
+  const byLabel: Record<string, number> = { '24p': 23.976, '25p': 25, '30p': 29.97, '48p': 48, '50p': 50, '60p': 59.94, NTSC: 29.97, PAL: 25 };
+  return byLabel[String(media?.videoFrameRate ?? '')];
+}
+
+/** Chapter markers Plex found in the file. */
+export function chaptersOf(m: any) {
+  return ((m?.Chapter ?? []) as any[])
+    .filter((c) => Number.isFinite(Number(c.startTimeOffset)))
+    .map((c, i) => ({
+      index: Number(c.index ?? i + 1),
+      title: String(c.tag || `Chapter ${c.index ?? i + 1}`),
+      start: Number(c.startTimeOffset),
+      end: Number(c.endTimeOffset ?? 0) || undefined,
+      thumb: c.thumb ? String(c.thumb) : undefined,
+    }))
+    .sort((a, b) => a.start - b.start);
+}
+
 export function toVtt(text: string, codec: string) {
   const t = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (/^WEBVTT/.test(t)) return t;
@@ -127,7 +150,7 @@ export function registerPlaybackRoutes(
     const rk = String(req.params.rk);
     if (!/^\d+$/.test(rk)) throw new PlexError(400, 'Bad item');
     const p = pms(res);
-    const j = await p.get(`/library/metadata/${rk}`);
+    const j = await p.get(`/library/metadata/${rk}`, { includeChapters: 1 });
     const m = j?.MediaContainer?.Metadata?.[0];
     if (!m) throw new PlexError(404, 'Title not found');
     // "Play Version": a chosen version by media id, otherwise the first one (as Plex does).
@@ -191,6 +214,10 @@ export function registerPlaybackRoutes(
       partId: String(part.id),
       mediaId: String(media.id),
       versions,
+      fps: fpsOf(media),
+      chapters: chaptersOf(m),
+      /** Plex's seek-bar thumbnails (if made for this file): add the time in ms. */
+      previewThumbs: part.indexes ? `${base}/library/parts/${part.id}/indexes/${String(part.indexes).split(',')[0]}/` : undefined,
       ...tracks,
       /** A selected separate text subtitle the page shows itself. */
       sidecar: sub && sub.external && sub.text && mode === 'direct' ? `/api/a/${encodeURIComponent(String((req.params as Record<string, string>).acct))}/play/subtitle/${sub.id}?codec=${encodeURIComponent(sub.codec)}` : undefined,

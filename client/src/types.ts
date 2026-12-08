@@ -67,6 +67,11 @@ export interface PlayInfo {
   sidecar?: string;
   /** Subtitle stream Plex is drawing into the picture. */
   burnedSubtitle?: string;
+  /** Frames per second, for frame stepping. */
+  fps?: number;
+  chapters: { index: number; title: string; start: number; end?: number; thumb?: string }[];
+  /** Plex's seek-bar thumbnails for this file: add a time in ms. */
+  previewThumbs?: string;
 }
 
 export interface MediaVersion {

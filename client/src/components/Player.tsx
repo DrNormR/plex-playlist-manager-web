@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
-import { api, errMsg } from '../api';
+import { api, errMsg, thumbUrl } from '../api';
 import { useApp } from '../ctx';
 import type { Item, PlayInfo } from '../types';
 import { Thumb } from './Thumb';
@@ -23,6 +23,12 @@ export interface PlayRequest {
 const REPORT_MS = 10_000;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const pad = (n?: number) => String(n ?? 0).padStart(2, '0');
+/** "1:02:14.12": the time plus the frame within that second. */
+const timecode = (sec: number, fps: number) => {
+  const whole = Math.floor(sec + 1e-6);
+  const f = Math.floor((sec - whole) * fps + 1e-3);
+  return `${fmtClock(whole * 1000)}.${String(f).padStart(2, '0')}`;
+};
 const label = (i: Item) => (i.type === 'episode' ? `${i.grandparentTitle} · S${pad(i.parentIndex)}E${pad(i.index)} · ${i.title}` : i.title);
 
 export const SHORTCUTS: [string, string][] = [
@@ -31,6 +37,11 @@ export const SHORTCUTS: [string, string][] = [
   ['M', 'Mute'],
   ['← / J', 'Back 10 seconds'],
   ['→ / L', 'Forward 30 seconds'],
+  ['Shift + ← / →', 'Back / forward 1 second'],
+  [', / .', 'Back / forward one frame (pauses)'],
+  ['Home / End', 'Start / last 10 seconds'],
+  ['[ / ]', 'Previous / next chapter'],
+  ['Shift + C, or Ctrl/⌘ + C', 'Copy the current frame'],
   ['↑ / ↓', 'Volume'],
   ['0 – 9', 'Jump to 0% – 90%'],
   ['C', 'Subtitles on / off'],
@@ -81,6 +92,14 @@ export function Player({ req, onClose, onProgress }: {
   const played = useRef({ last: -1, total: 0 });
   /** When the user last jumped (seek bar, arrows, number keys): an "ended" right after that is real. */
   const userSeekAt = useRef(0);
+  /** The load in which the user jumped close to the end (so an "ended" soon after is real). */
+  const nearEndLoad = useRef(-1);
+  const [hover, setHover] = useState<{ pct: number; t: number } | null>(null);
+  const [hoverImg, setHoverImg] = useState('');
+  const [scrubOn, setScrubOn] = useState(false);
+  const scrubVid = useRef<HTMLVideoElement>(null);
+  const scrubWant = useRef<number | null>(null);
+  const scrubBusy = useRef(false);
   const seekLoad = useRef(-1);
   const retried = useRef(0);
   // Own controls (instead of the browser's): playback state mirrored for the overlay.
@@ -247,7 +266,8 @@ export function Player({ req, onClose, onProgress }: {
       const dur = durMs() / 1000;
       const genuine =
         played.current.total >= Math.min(20, (dur || 40) * 0.5) || // it really played
-        Date.now() - userSeekAt.current < 4000; // or the user jumped to the end
+        Date.now() - userSeekAt.current < 4000 || // or the user jumped to the end
+        nearEndLoad.current === loadId.current;
       if (!genuine) {
         // The browser said "ended" without the item playing (seen right after an item change).
         // Don't mark it watched or skip it: try again once, then stop with a message.
@@ -371,10 +391,120 @@ export function Player({ req, onClose, onProgress }: {
     const el = video.current;
     if (!el) return;
     const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000 || Infinity;
-    userSeekAt.current = Date.now();
-    el.currentTime = Math.max(0, Math.min(total - 1, el.currentTime + sec));
+    userSeek(Math.max(0, Math.min(total - 1, el.currentTime + sec)));
     flash(`${sec > 0 ? '+' : '−'}${Math.abs(sec)} s · ${fmtClock(el.currentTime * 1000)}`);
   };
+  /** Move to a spot the user asked for. */
+  const userSeek = (sec: number) => {
+    const el = video.current;
+    if (!el) return;
+    const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000;
+    userSeekAt.current = Date.now();
+    if (total && total - sec < 60) nearEndLoad.current = loadId.current;
+    el.currentTime = sec;
+  };
+  const fps = () => info?.fps || 24;
+  /** One frame back or forward. Pauses first: stepping only makes sense on a still picture. */
+  const stepFrame = (dir: 1 | -1) => {
+    const el = video.current;
+    if (!el) return;
+    if (!el.paused) el.pause();
+    const f = fps();
+    const frame = Math.floor(el.currentTime * f + 1e-3);
+    const target = Math.max(0, (frame + dir + 0.25) / f);
+    userSeek(target);
+    flash(`${dir > 0 ? '▸' : '◂'} ${timecode(target, f)}`);
+  };
+  const chapters = info?.chapters ?? [];
+  const chapterAt = (sec: number) => [...chapters].reverse().find((c) => c.start / 1000 <= sec + 0.01);
+  const stepChapter = (dir: 1 | -1) => {
+    const el = video.current;
+    if (!el) return;
+    if (chapters.length < 2) return flash('No chapters in this file');
+    const t = el.currentTime;
+    // Back goes to the start of this chapter, or the previous one if we're just past its start.
+    const to = dir > 0 ? chapters.find((c) => c.start / 1000 > t + 0.5) : ([...chapters].reverse().find((c) => c.start / 1000 <= t - 3) ?? chapters[0]);
+    if (!to) return flash('This is the last chapter');
+    userSeek(to.start / 1000);
+    flash(`${to.title} · ${fmtClock(to.start)}`);
+  };
+
+  /** Copy the picture on screen to the clipboard (or save it, where the browser won't allow copying). */
+  const copyFrame = () => {
+    const el = video.current;
+    if (!el || !el.videoWidth) return flash('No picture to copy yet');
+    const c = document.createElement('canvas');
+    c.width = el.videoWidth;
+    c.height = el.videoHeight;
+    try {
+      c.getContext('2d')!.drawImage(el, 0, 0, c.width, c.height);
+    } catch {
+      return flash("Couldn't read this frame");
+    }
+    const name = `${item ? label(item) : 'Frame'} ${timecode(el.currentTime, fps()).replace(/[:.]/g, '-')}.png`.replace(/[\\/:*?"<>|]/g, '');
+    const blob = new Promise<Blob>((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error('No image'))), 'image/png'));
+    const save = () =>
+      blob.then((b) => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      });
+    if (window.isSecureContext && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(
+        () => flash('📋 Frame copied'),
+        () => save().then(() => flash("Couldn't copy, so it was saved as a picture")),
+      );
+    } else {
+      save().then(() => flash('Saved as a picture (copying needs the https address)'));
+    }
+  };
+
+  // ---- seek-bar preview: Plex's thumbnails, else a frame from a hidden copy (direct play), else the chapter image
+
+  const pumpScrub = () => {
+    const v = scrubVid.current;
+    if (!v || scrubBusy.current || scrubWant.current === null || v.readyState < 1) return;
+    scrubBusy.current = true;
+    v.currentTime = scrubWant.current;
+    scrubWant.current = null;
+  };
+  const onScrubSeeked = () => {
+    const v = scrubVid.current;
+    scrubBusy.current = false;
+    if (v?.videoWidth) {
+      const c = document.createElement('canvas');
+      c.width = 240;
+      c.height = Math.round((240 * v.videoHeight) / v.videoWidth);
+      try {
+        c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
+        setHoverImg(c.toDataURL('image/jpeg', 0.75));
+      } catch {
+        /* leave the last picture */
+      }
+    }
+    pumpScrub();
+  };
+  useEffect(() => {
+    setScrubOn(false);
+    setHoverImg('');
+    scrubWant.current = null;
+    scrubBusy.current = false;
+  }, [info?.url]);
+  const hoverSec = hover ? Math.floor(hover.t) : null;
+  useEffect(() => {
+    if (hoverSec === null || !info) return;
+    if (info.previewThumbs) return setHoverImg(`${info.previewThumbs}${Math.floor(hoverSec / 2) * 2000}`);
+    if (info.mode === 'direct') {
+      setScrubOn(true);
+      scrubWant.current = hoverSec;
+      pumpScrub();
+      return;
+    }
+    const ch = chapterAt(hoverSec);
+    setHoverImg(ch?.thumb ? (thumbUrl(acctId, ch.thumb, 240, 135) ?? '') : '');
+  }, [hoverSec, info]); // eslint-disable-line react-hooks/exhaustive-deps
   const fsElement = () => document.fullscreenElement ?? (document as any).webkitFullscreenElement;
   const exitFs = () => (document.exitFullscreen ? document.exitFullscreen().catch(() => {}) : (document as any).webkitExitFullscreen?.());
   const toggleFullscreen = () => {
@@ -468,6 +598,11 @@ export function Player({ req, onClose, onProgress }: {
       const t = e.target as HTMLElement | null;
       if (t && ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName) && !['checkbox', 'range'].includes(t.getAttribute('type') ?? '')) return;
       poke();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyC' && !String(window.getSelection() ?? '')) {
+        e.preventDefault();
+        copyFrame();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const el = video.current;
       if (!el) return;
@@ -495,6 +630,23 @@ export function Player({ req, onClose, onProgress }: {
         handled();
         el.muted = !el.muted;
         flash(el.muted ? '🔇 Muted' : `🔊 ${Math.round(el.volume * 100)}%`);
+      } else if (e.shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+        handled();
+        seekBy(key === 'ArrowLeft' ? -1 : 1);
+      } else if (!e.shiftKey && (e.code === 'Comma' || e.code === 'Period' || key === ',' || key === '.')) {
+        handled();
+        stepFrame(e.code === 'Comma' || key === ',' ? -1 : 1);
+      } else if (key === 'Home' || key === 'End') {
+        handled();
+        const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000;
+        userSeek(key === 'Home' ? 0 : Math.max(0, total - Math.min(10, total / 4)));
+        flash(key === 'Home' ? '⏮ Start' : `Near the end · ${fmtClock(el.currentTime * 1000)}`);
+      } else if (key === '[' || key === ']' || e.code === 'BracketLeft' || e.code === 'BracketRight') {
+        handled();
+        stepChapter(key === '[' || e.code === 'BracketLeft' ? -1 : 1);
+      } else if (e.shiftKey && (key === 'C' || key === 'c')) {
+        handled();
+        copyFrame();
       } else if (key === 'ArrowLeft' || key === 'j' || key === 'J') {
         handled();
         seekBy(-10);
@@ -510,8 +662,7 @@ export function Player({ req, onClose, onProgress }: {
         handled();
         const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000;
         if (total) {
-          userSeekAt.current = Date.now();
-          el.currentTime = (total * Number(key)) / 10;
+          userSeek((total * Number(key)) / 10);
           flash(`${Number(key) * 10}% · ${fmtClock(el.currentTime * 1000)}`);
         }
       } else if (key === 'c' || key === 'C') {
@@ -597,6 +748,19 @@ export function Player({ req, onClose, onProgress }: {
           <video ref={video} autoPlay playsInline onClick={onVideoClick} onDoubleClick={onVideoDoubleClick}>
             {info?.sidecar && <track key={info.sidecar} kind="subtitles" src={info.sidecar} srcLang={info.subtitles.find((s) => s.selected)?.language ?? 'en'} label="Subtitles" default />}
           </video>
+          {scrubOn && info?.mode === 'direct' && (
+            <video
+              ref={scrubVid}
+              className="scrub-vid"
+              src={info.url}
+              muted
+              playsInline
+              preload="metadata"
+              onLoadedMetadata={pumpScrub}
+              onSeeked={onScrubSeeked}
+              onError={() => (scrubBusy.current = false)}
+            />
+          )}
           {osd && <div className="player-osd">{osd}</div>}
           <div className={`pc ${idle ? 'hide' : ''}`}>
             {isFs && (
@@ -611,6 +775,15 @@ export function Player({ req, onClose, onProgress }: {
                 const pct = (x: number) => (total ? Math.min(100, (x / total) * 100) : 0);
                 return (
                   <>
+                    <div
+                      className="pc-seekwrap"
+                      onPointerMove={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+                        setHover(total ? { pct: f * 100, t: f * total } : null);
+                      }}
+                      onPointerLeave={() => setHover(null)}
+                    >
                     <input
                       type="range"
                       className="pc-seek"
@@ -622,14 +795,26 @@ export function Player({ req, onClose, onProgress }: {
                       onChange={(e) => {
                         // Only a drag that started on this item moves it (not one still held from the last).
                         if (seekLoad.current !== loadId.current) return;
-                        userSeekAt.current = Date.now();
-                        if (video.current) video.current.currentTime = Number(e.target.value);
+                        userSeek(Number(e.target.value));
                         setTime(Number(e.target.value));
                       }}
                       onPointerUp={(e) => ((seekLoad.current = -1), noFocus(e))}
                       aria-label="Position"
                       style={{ '--played': `${pct(time)}%`, '--buffered': `${pct(buffered)}%` } as React.CSSProperties}
                     />
+                    {total > 0 && chapters.slice(1).map((c) => (
+                      <span key={c.index} className="pc-chap" style={{ left: `${pct(c.start / 1000)}%` }} title={c.title} />
+                    ))}
+                    {hover && (
+                      <div className="pc-preview" style={{ left: `clamp(${hoverImg ? 100 : 40}px, ${hover.pct}%, calc(100% - ${hoverImg ? 100 : 40}px))` }}>
+                        {hoverImg && <img src={hoverImg} alt="" onError={(e) => (e.currentTarget.style.display = 'none')} onLoad={(e) => (e.currentTarget.style.display = '')} />}
+                        <div>
+                          {fmtClock(Math.floor(hover.t) * 1000)}
+                          {chapters.length > 1 && chapterAt(hover.t) ? <span className="pc-preview-ch"> · {chapterAt(hover.t)!.title}</span> : null}
+                        </div>
+                      </div>
+                    )}
+                    </div>
                     <div className="pc-row">
                       {queue.length > 1 && (
                         <button onClick={() => go(index - 1)} onMouseUp={noFocus} disabled={index === 0} title="Previous (Shift+P)">⏮</button>
@@ -690,6 +875,7 @@ export function Player({ req, onClose, onProgress }: {
                           ))}
                         </select>
                       )}
+                      <button onClick={copyFrame} onMouseUp={noFocus} title="Copy this frame (Shift+C)">📷</button>
                       <button className={showVersions ? 'on' : ''} onClick={() => setShowVersions((x) => !x)} onMouseUp={noFocus} title="File and version info (I)">ⓘ</button>
                       <button onClick={toggleFullscreen} onMouseUp={noFocus} title="Full screen (F)">{isFs ? '🗗' : '⛶'}</button>
                     </div>
