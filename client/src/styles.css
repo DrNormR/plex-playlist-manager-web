@@ -486,3 +486,8 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .version-table td:first-child { color: var(--muted); white-space: nowrap; }
 .version-file { word-break: break-all; }
 .pc-row button.on { background: #ffffff33; }
+
+/* new playlist */
+.new-name { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.new-name > span { color: var(--muted); }
+.side-tools .new-pl { width: 100%; }

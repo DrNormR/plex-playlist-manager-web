@@ -33,6 +33,7 @@ fighting the Plex UI. It replaces the old WinForms
 - Drill into shows → seasons → episodes, and artists → albums → tracks.
 - **📁 Folders** (switch next to the filters): browse a library by its folders on disk, like Plex's "By Folder" view. Click a folder to open it, use the path at the top to go back, and filter the current folder by name. Titles work as usual (side panel, ticking, quick add, mark watched). **Select everything in this folder** ticks every title in the folder and its subfolders (up to 5,000).
 - Click a title to see its details, and tick or untick playlists (any account) and collections (admin) in the side panel.
+- **+ New…** in the side panel's playlist list makes a new playlist starting with that title, for the account picked above it.
 - Tick several titles to add them anywhere at once, or pick a **Quick add** playlist and use the **+** button on each title.
 - **Add to playlists** lets you tick any number of playlists (or collections), plus a new one, and adds to all of them in one go.
 - **For shows add:** when you add a show or season to a playlist, choose **First episode** (the default), **Next unwatched episode** (using that account's watch history), or **All episodes**. Specials (season 0) are skipped. The choice is remembered.
@@ -89,6 +90,7 @@ fighting the Plex UI. It replaces the old WinForms
 
 **Playlists**
 - Filter, sort, and bulk-select playlists. Bulk **delete**, or bulk **copy to another account** (in the same order).
+- **+ New playlist**: name it, then search and tick the first titles (Plex can't make an empty playlist). A playlist holds only video, only music or only photos.
 - **Copy between profiles** (e.g. robertlnorman ↔ Family): as a new playlist, or **into an existing playlist** on the other profile, skipping titles already there. It warns if the other profile can't see some titles (libraries not shared with it).
 - Mark selected items watched or unwatched.
 - Drag-and-drop reorder with **multi-select** (Ctrl/Shift-click, then drag the group).

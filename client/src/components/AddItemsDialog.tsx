@@ -5,14 +5,24 @@ import { Thumb } from './Thumb';
 import { useSearch } from './useSearch';
 import { TYPE_LABEL, plural } from '../util';
 
-/** Search the library and add the picked titles to the open playlist/collection. */
-export function AddItemsDialog({ acctId, title, existing, onAdd, onClose }: {
+/** Plex keeps video, music and photo playlists apart. */
+export const playlistKind = (type: string) =>
+  ['track', 'album', 'artist'].includes(type) ? 'music' : type === 'photo' ? 'photos' : 'video';
+
+/**
+ * Search the library and add the picked titles to the open playlist/collection.
+ * With `create`, it makes a new playlist instead: a name plus the first titles
+ * (Plex can't make an empty playlist).
+ */
+export function AddItemsDialog({ acctId, title, existing, onAdd, onClose, create }: {
   acctId: string;
   title: string;
   existing: Set<string>;
-  onAdd: (items: Item[]) => Promise<boolean>;
+  onAdd: (items: Item[], name: string) => Promise<boolean>;
   onClose: () => void;
+  create?: boolean;
 }) {
+  const [name, setName] = useState('');
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<Map<string, Item>>(new Map());
   const { hubs, loading, error } = useSearch(acctId, q);
@@ -25,30 +35,46 @@ export function AddItemsDialog({ acctId, title, existing, onAdd, onClose }: {
       return n;
     });
 
+  const kinds = new Set([...picked.values()].map((i) => playlistKind(i.type)));
+  const mixed = create && kinds.size > 1;
+  const blocked = !picked.size || (create && (!name.trim() || mixed));
+
   return (
     <Modal
       wide
-      title={`Add to “${title}”`}
+      title={create ? 'New playlist' : `Add to “${title}”`}
       onClose={onClose}
       footer={
         <>
           <span className="muted small grow">
-            {picked.size ? `${plural(picked.size, 'title')} picked. Shows and seasons add all their episodes.` : 'Search, then tick titles to add.'}
+            {mixed
+              ? 'A playlist holds only video, only music or only photos. Untick the others.'
+              : picked.size
+                ? `${plural(picked.size, 'title')} picked. Shows and seasons add all their episodes.`
+                : create
+                  ? 'Name it, then search and tick the first titles. Plex needs at least one.'
+                  : 'Search, then tick titles to add.'}
           </span>
           <button onClick={onClose}>Close</button>
           <button
             className="primary"
-            disabled={!picked.size}
+            disabled={blocked}
             onClick={async () => {
-              if (await onAdd([...picked.values()])) setPicked(new Map());
+              if (await onAdd([...picked.values()], name.trim())) setPicked(new Map());
             }}
           >
-            Add {picked.size || ''}
+            {create ? `Create with ${picked.size ? plural(picked.size, 'title') : 'titles'}` : `Add ${picked.size || ''}`}
           </button>
         </>
       }
     >
-      <input autoFocus className="search-input" placeholder="Search movies, shows, episodes, music…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {create && (
+        <label className="new-name">
+          <span>Name</span>
+          <input autoFocus className="grow" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name for the new playlist" />
+        </label>
+      )}
+      <input autoFocus={!create} className="search-input" placeholder="Search movies, shows, episodes, music…" value={q} onChange={(e) => setQ(e.target.value)} />
       {error && <div className="banner error">{error}</div>}
       {loading && <div className="muted">Searching…</div>}
       <div className="results">

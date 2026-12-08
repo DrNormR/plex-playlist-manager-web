@@ -199,6 +199,24 @@ function PlaylistChecks({ item, onAdded }: { item: Item; onAdded?: (acctId: stri
   const matches = useMemo(() => entryMatcher(item), [item]);
   const group = isGroupType(item.type);
   const [mode, setMode] = useAddMode();
+  const [naming, setNaming] = useState<string | null>(null);
+
+  const create = async () => {
+    const name = naming?.trim();
+    if (!name) return;
+    setNaming(null);
+    try {
+      const { keys, itemType } = await resolveForAdd(acctId, [item], mode);
+      if (!keys.length) throw new Error('This has no episodes to add yet.');
+      const p = await api.createPlaylist(acctId, name, keys, itemType);
+      await refreshIndexedPlaylist(acctId, p.ratingKey);
+      const who = acctId !== acct!.id ? ` for ${accounts.find((a) => a.id === acctId)?.name}` : '';
+      notify(`Created “${name}”${who}`, 'ok');
+      onAdded?.(acctId, { ratingKey: p.ratingKey, title: name });
+    } catch (e) {
+      notify(errMsg(e), 'error');
+    }
+  };
 
   const rows = useMemo(() => {
     const f = filter.trim().toLowerCase();
@@ -245,6 +263,7 @@ function PlaylistChecks({ item, onAdded }: { item: Item; onAdded?: (acctId: stri
           ))}
         </select>
         <button className="icon" onClick={reload} title="Re-scan playlists">↻</button>
+        <button className="small-btn" onClick={() => setNaming(item.displayTitle)} title="Make a new playlist starting with this title">+ New…</button>
       </div>
       <div className="row-tools">
         <input className="filter" placeholder="Filter playlists…" value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -278,6 +297,34 @@ function PlaylistChecks({ item, onAdded }: { item: Item; onAdded?: (acctId: stri
           </label>
         ))}
       </div>
+      {naming !== null && (
+        <Modal
+          title="New playlist"
+          onClose={() => setNaming(null)}
+          footer={
+            <>
+              <span className="muted small grow">
+                For {accounts.find((a) => a.id === acctId)?.name}
+                {group ? ` · adds ${mode === 'all' ? 'all episodes' : mode === 'first' ? 'the first episode' : 'the next unwatched episode'}` : ''}
+              </span>
+              <button onClick={() => setNaming(null)}>Cancel</button>
+              <button className="primary" disabled={!naming.trim()} onClick={create}>Create</button>
+            </>
+          }
+        >
+          <label className="new-name">
+            <span>Name</span>
+            <input
+              autoFocus
+              className="grow"
+              value={naming}
+              onChange={(e) => setNaming(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && naming.trim() && create()}
+            />
+          </label>
+          <p className="muted small">It starts with “{item.displayTitle}”. Add more from the Playlists tab or any title's panel.</p>
+        </Modal>
+      )}
       {index && <p className="muted small pad">Smart playlists aren't listed because Plex fills them from rules.</p>}
     </>
   );

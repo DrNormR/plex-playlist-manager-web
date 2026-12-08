@@ -9,6 +9,7 @@ import { ItemEditor } from '../components/ItemEditor';
 import { AddItemsDialog } from '../components/AddItemsDialog';
 import { TargetPicker } from '../components/TargetPicker';
 import { Modal } from '../components/Modal';
+import { invalidatePlaylistIndex } from '../components/playlistIndex';
 import { Thumb } from '../components/Thumb';
 import { ArtworkDialog } from '../components/ArtworkDialog';
 import { cmpText, fmtDuration, plural } from '../util';
@@ -41,7 +42,7 @@ export function PlaylistsPage() {
   const [focus, setFocus] = useState<Item | null>(null);
   const openItem = useCallback((i: Item) => setFocus(i), []);
   const [loadingOpen, setLoadingOpen] = useState(false);
-  const [dialog, setDialog] = useState<null | { t: 'add' } | { t: 'copyItems'; items: Item[] } | { t: 'copyLists'; ids: string[] } | { t: 'rename' } | { t: 'art' }>(null);
+  const [dialog, setDialog] = useState<null | { t: 'add' } | { t: 'new' } | { t: 'copyItems'; items: Item[] } | { t: 'copyLists'; ids: string[] } | { t: 'rename' } | { t: 'art' }>(null);
 
   const loadLists = useCallback(async () => {
     try {
@@ -146,6 +147,7 @@ export function PlaylistsPage() {
             </select>
             <button className="icon" onClick={loadLists} title="Reload playlists">↻</button>
           </div>
+          <button className="primary new-pl" onClick={() => confirmLeave() && setDialog({ t: 'new' })}>+ New playlist</button>
           {checked.size > 0 && (
             <div className="bulk">
               <span>{checked.size} checked</span>
@@ -230,6 +232,7 @@ export function PlaylistsPage() {
             item={focus}
             onReplaced={(_old, fresh) => setFocus(fresh)}
             onItemChanged={() => open && loadOpen(open.playlist.ratingKey)}
+            onAddedToPlaylist={(a) => a === acctId && loadLists()}
           />
         </aside>
       )}
@@ -259,6 +262,30 @@ export function PlaylistsPage() {
               loadLists();
             }
             return !!ok;
+          }}
+        />
+      )}
+
+      {dialog?.t === 'new' && (
+        <AddItemsDialog
+          create
+          acctId={acctId}
+          title=""
+          existing={new Set()}
+          onClose={() => setDialog(null)}
+          onAdd={async (items, name) => {
+            const made = await busy('Creating playlist…', async () => {
+              const pl = await api.createPlaylist(acctId, name, items.map((i) => i.ratingKey), items[0].type);
+              const { items: got } = await api.playlist(acctId, pl.ratingKey);
+              return { pl, count: got.length };
+            });
+            if (!made) return false;
+            notify(`Created “${name}” for ${acct!.name} with ${plural(made.count, 'item')}`, 'ok');
+            invalidatePlaylistIndex(acctId);
+            setDialog(null);
+            await loadLists();
+            setOpenId(made.pl.ratingKey);
+            return true;
           }}
         />
       )}
