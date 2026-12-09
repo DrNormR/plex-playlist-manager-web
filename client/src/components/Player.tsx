@@ -21,6 +21,8 @@ export interface PlayRequest {
 }
 
 const REPORT_MS = 10_000;
+/** How long a video may try to play without moving before the player offers a way out. */
+const STALL_MS = 15_000;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const pad = (n?: number) => String(n ?? 0).padStart(2, '0');
 /** "1:02:14.12": the time plus the frame within that second. */
@@ -74,6 +76,11 @@ export function Player({ req, onClose, onProgress }: {
   const [reload, setReload] = useState(0);
   const [info, setInfo] = useState<PlayInfo | null>(null);
   const [error, setError] = useState('');
+  /** Where playback got stuck (seconds), if it has been trying to play without moving. */
+  const [stalled, setStalled] = useState<number | null>(null);
+  const stalledRef = useRef<number | null>(null);
+  const lastProgress = useRef(Date.now());
+  const lastPos = useRef(-1);
   const [autoNext, setAutoNext] = useState(() => localStorage.getItem('ppm.autonext') !== '0');
   const [forceTranscode, setForceTranscode] = useState(false);
   const [showQueue, setShowQueue] = useState(() => localStorage.getItem('ppm.player.queue') !== '0');
@@ -146,6 +153,8 @@ export function Player({ req, onClose, onProgress }: {
     if (!item) return;
     let live = true;
     setError('');
+    setStalled((stalledRef.current = null));
+    lastProgress.current = Date.now();
     const el = video.current!;
     const myLoad = ++loadId.current;
     loadStart.current = Date.now();
@@ -385,6 +394,36 @@ export function Player({ req, onClose, onProgress }: {
     flash(`Speed ${s}×`);
   };
 
+  // A video that won't get going (e.g. Plex can't convert from this point) shouldn't just load
+  // forever: after a while, say so and offer to start over.
+  useEffect(() => {
+    const el = video.current!;
+    const tick = setInterval(() => {
+      const t = el.currentTime;
+      const moving = !el.paused && !el.seeking && el.readyState >= 3 && t !== lastPos.current;
+      lastPos.current = t;
+      if (moving || (el.paused && !el.seeking)) {
+        lastProgress.current = Date.now(); // playing, or deliberately paused
+        if (moving && stalledRef.current !== null) setStalled((stalledRef.current = null));
+        return;
+      }
+      if (stalledRef.current === null && Date.now() - lastProgress.current > STALL_MS) {
+        setStalled((stalledRef.current = t));
+        if (item) {
+          api.playerLog(acctId, item.ratingKey, 'stalled', { pos: Math.round(t), mode: info?.mode, readyState: el.readyState, seeking: el.seeking }).catch(() => {});
+        }
+      }
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [acctId, item, info?.mode]);
+  /** Load this item again from a given spot (ms). */
+  const restartAt = (ms: number) => {
+    setStalled((stalledRef.current = null));
+    lastProgress.current = Date.now();
+    setStartAt(ms);
+    setReload((r) => r + 1);
+  };
+
   // ---- shortcuts
 
   const seekBy = (sec: number) => {
@@ -400,6 +439,7 @@ export function Player({ req, onClose, onProgress }: {
     if (!el) return;
     const total = Number.isFinite(el.duration) && el.duration ? el.duration : durMs() / 1000;
     userSeekAt.current = Date.now();
+    lastProgress.current = Date.now(); // give the new spot its own 15 seconds
     if (total && total - sec < 60) nearEndLoad.current = loadId.current;
     el.currentTime = sec;
   };
@@ -909,6 +949,22 @@ export function Player({ req, onClose, onProgress }: {
                 </table>
                 <button onClick={() => setHelp(false)}>Close</button>
               </div>
+            </div>
+          )}
+          {stalled !== null && !error && (
+            <div className="banner error player-error">
+              {info?.mode === 'hls'
+                ? `Plex hasn't started converting this at ${fmtClock(stalled * 1000)}.`
+                : `This isn't playing at ${fmtClock(stalled * 1000)}.`}{' '}
+              {stalled > 5 && (
+                <>
+                  <button className="link" onClick={() => restartAt(0)}>▶ Play from the start</button>
+                  {' · '}
+                </>
+              )}
+              <button className="link" onClick={() => restartAt(Math.round(stalled * 1000))}>Try again</button>
+              {' · '}
+              <button className="link" onClick={() => ((lastProgress.current = Date.now()), setStalled((stalledRef.current = null)))}>Keep waiting</button>
             </div>
           )}
           {error && (
