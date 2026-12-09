@@ -145,6 +145,25 @@ export function registerPlaybackRoutes(
   account: (req: Request) => Account,
   serverUrl: () => string,
 ) {
+  /**
+   * Ask Plex for its plan before starting a conversion, as Plex's own players do. Without it,
+   * Plex refuses (400) to start a title again soon after it was stopped, which breaks retries,
+   * resuming, and changing version, subtitles or audio.
+   */
+  const transcodeDecision = async (acct: Account, q: URLSearchParams) => {
+    const u = new URL('/video/:/transcode/universal/decision', serverUrl());
+    q.forEach((v, k) => u.searchParams.set(k, v));
+    u.searchParams.set('X-Plex-Token', acct.serverToken);
+    const r = await fetch(u, { headers: { ...playerHeaders(acct.serverToken), Accept: 'application/json', 'Accept-Encoding': 'identity' }, signal: AbortSignal.timeout(20000) }).catch(() => null);
+    if (!r) return; // starting the stream will report any real problem
+    const mc = (await r.json().catch(() => null))?.MediaContainer;
+    if (!r.ok) return console.warn(`[player] transcode decision ${r.status} for ${q.get('path')}`);
+    // 1xxx: OK; 2xxx and up: Plex can't play or convert it.
+    if (Number(mc?.generalDecisionCode ?? 0) >= 2000) {
+      throw new PlexError(502, `Plex can't convert this file: ${mc?.generalDecisionText || mc?.transcodeDecisionText || 'no reason given'}`);
+    }
+  };
+
   /** How to play one item: a URL on this app (direct file or HLS), plus where to resume. */
   router.get('/play/:rk', async (req, res) => {
     const rk = String(req.params.rk);
@@ -200,6 +219,7 @@ export function registerPlaybackRoutes(
         'X-Plex-Client-Identifier': PLAYER_ID(),
       });
       url = `${base}/video/:/transcode/universal/start.m3u8?${q}`;
+      await transcodeDecision(account(req), q);
     }
     res.json({
       mode,
@@ -260,7 +280,9 @@ export function registerPlaybackRoutes(
     const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?') + 1) : '';
     const u = new URL(path + (qs ? `?${qs}` : ''), serverUrl());
     u.searchParams.set('X-Plex-Token', acct.serverToken);
-    const headers: Record<string, string> = { ...playerHeaders(acct.serverToken), Accept: '*/*' };
+    // Uncompressed: fetch would unpack a compressed reply but we'd pass on the packed length,
+    // which cut long playlists short in the browser.
+    const headers: Record<string, string> = { ...playerHeaders(acct.serverToken), Accept: '*/*', 'Accept-Encoding': 'identity' };
     if (req.headers.range) headers.Range = String(req.headers.range);
     const ac = new AbortController();
     res.on('close', () => ac.abort());
@@ -272,7 +294,9 @@ export function registerPlaybackRoutes(
       throw new PlexError(502, `Could not reach Plex: ${e?.cause?.code ?? e?.message ?? e}`);
     }
     res.status(r.status);
+    const packed = !!r.headers.get('content-encoding'); // in case Plex compresses anyway
     for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified']) {
+      if (packed && h === 'content-length') continue;
       const v = r.headers.get(h);
       if (v) res.setHeader(h, v);
     }
