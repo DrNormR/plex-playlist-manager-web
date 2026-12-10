@@ -13,6 +13,8 @@ import { registerMetadataRoutes } from './metadata.js';
 import { registerImageSearchRoutes } from './imageSearch.js';
 import { registerDateRoutes, startAutoDates } from './fileDates.js';
 import { registerActivityRoutes } from './activity.js';
+import { registerDownloadRoutes } from './downloads.js';
+import { registerOptimizeRoutes } from './optimize.js';
 import { registerPlaybackRoutes } from './playback.js';
 
 const PORT = Number(process.env.PORT || 8080);
@@ -621,6 +623,8 @@ registerMetadataRoutes(acctRouter, pms, libPms);
 registerDateRoutes(acctRouter, libPms);
 registerActivityRoutes(acctRouter, pms, libPms, (req) => findAccount(String((req.params as Record<string, string>).acct)));
 registerPlaybackRoutes(acctRouter, pms, (req) => findAccount(String((req.params as Record<string, string>).acct)), () => cfg.serverUrl);
+registerDownloadRoutes(acctRouter, (req) => findAccount(String((req.params as Record<string, string>).acct)));
+registerOptimizeRoutes(acctRouter, libPms);
 
 // --- artwork (posters/thumbnails and background art) for titles, collections and playlists
 

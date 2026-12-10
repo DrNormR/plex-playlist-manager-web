@@ -128,6 +128,20 @@ function directPlayable(media: any) {
   return false;
 }
 
+/**
+ * Which version to play: the one asked for; otherwise the first, unless the browser can't play
+ * that one as it is but can play another (e.g. a copy Plex optimized), which then saves converting.
+ */
+export function pickVersion(media: any[], wanted: string) {
+  const asked = media.findIndex((x) => String(x.id) === wanted);
+  if (asked >= 0) return asked;
+  if (media.length > 1 && !directPlayable(media[0])) {
+    const easy = media.findIndex(directPlayable);
+    if (easy > 0) return easy;
+  }
+  return 0;
+}
+
 function playerHeaders(token: string) {
   return {
     ...plexHeaders(token),
@@ -175,7 +189,7 @@ export function registerPlaybackRoutes(
     // "Play Version": a chosen version by media id, otherwise the first one (as Plex does).
     const versions = versionsOf(m);
     const wanted = String(req.query.media ?? '');
-    const mediaIndex = Math.max(0, versions.findIndex((v) => v.id === wanted));
+    const mediaIndex = pickVersion(m.Media ?? [], wanted);
     const media = m.Media?.[mediaIndex];
     const part = media?.Part?.[0];
     if (!part?.key) throw new PlexError(400, 'This title has no playable file.');

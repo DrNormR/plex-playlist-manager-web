@@ -7,6 +7,8 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-alpine
 WORKDIR /app
+# ffmpeg packs downloads into one MP4 (no re-encoding; Plex does the converting)
+RUN apk add --no-cache ffmpeg
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules

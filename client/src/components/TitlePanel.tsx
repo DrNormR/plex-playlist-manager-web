@@ -13,6 +13,8 @@ import { AddModeSelect, resolveForAdd, useAddMode } from './addMode';
 import { entryMatcher, isGroupType, refreshIndexedPlaylist, updatePlaylistIndex, usePlaylistIndex } from './playlistIndex';
 import { TYPE_LABEL, cmpText, fmtClock, fmtDuration, plural } from '../util';
 import { EpisodeList, continuePoint } from './EpisodeList';
+import { DownloadDialog } from './DownloadDialog';
+import { OptimizeDialog } from './OptimizeDialog';
 
 const COLLECTABLE = ['movie', 'show', 'artist', 'album'];
 
@@ -72,6 +74,8 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
   const canCollect = COLLECTABLE.includes(item.type) && canManage;
   const canEditMeta = canManage;
   const [editTab, setEditTab] = useState<EditTab | null>(null);
+  const [downloading, setDownloading] = useState<{ items: Item[]; many: boolean } | null>(null);
+  const [optimizing, setOptimizing] = useState(false);
   const [playing, setPlaying] = useState<PlayRequest | null>(null);
   const [versions, setVersions] = useState<MediaVersion[] | null>(null);
   const { notify, busy } = useApp();
@@ -166,6 +170,15 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
                   Play version… ({details!.versionCount})
                 </button>
               )}
+              {['movie', 'episode', 'clip'].includes(item.type) && (
+                <button className="small-btn" onClick={() => setDownloading({ items: [{ ...item, ...shown }], many: false })} title="Have Plex convert a copy to save or keep in the browser">⬇ Download…</button>
+              )}
+              {hasEps && cont && (
+                <button className="small-btn" onClick={() => setDownloading({ items: cont.run.slice(cont.index), many: true })} title="Download the next episodes">⬇ Download…</button>
+              )}
+              {canManage && ['movie', 'episode', 'clip', 'show', 'season'].includes(item.type) && (
+                <button className="small-btn" onClick={() => setOptimizing(true)} title="Have Plex make an easy-to-play copy (for files that stall or won't seek)">Optimize…</button>
+              )}
               {canEditMeta && <button className="small-btn" onClick={() => setEditTab('general')}>Edit…</button>}
               {canEditMeta && ['movie', 'show', 'artist', 'album'].includes(item.type) && (
                 <button className="small-btn" onClick={() => setEditTab('match')}>Match…</button>
@@ -211,6 +224,9 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
           )}
         </>
       )}
+
+      {optimizing && <OptimizeDialog item={{ ...item, ...shown }} onClose={() => (setOptimizing(false), loadDetails())} />}
+      {downloading && <DownloadDialog items={downloading.items} many={downloading.many} onClose={() => setDownloading(null)} />}
 
       {editTab && (
         <EditDialog

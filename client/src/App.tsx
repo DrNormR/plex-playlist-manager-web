@@ -9,8 +9,9 @@ import { SearchPage } from './pages/SearchPage';
 import { AccountsPage } from './pages/AccountsPage';
 import { RecentPage } from './pages/RecentPage';
 import { StatsPage } from './pages/StatsPage';
+import { DownloadsPage } from './pages/DownloadsPage';
 
-type Tab = 'recent' | 'library' | 'playlists' | 'collections' | 'search' | 'stats' | 'accounts';
+type Tab = 'recent' | 'library' | 'playlists' | 'collections' | 'search' | 'stats' | 'downloads' | 'accounts';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'recent', label: 'Recent' },
   { id: 'library', label: 'Library' },
@@ -18,6 +19,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'collections', label: 'Collections' },
   { id: 'search', label: 'Search' },
   { id: 'stats', label: 'Stats' },
+  { id: 'downloads', label: 'Downloads' },
   { id: 'accounts', label: 'Accounts' },
 ];
 
@@ -39,6 +41,8 @@ export function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  /** The server can't be reached (e.g. away from home): only the browser's kept copies work. */
+  const [offline, setOffline] = useState(false);
   const dirty = useRef(false);
 
   const notify = useCallback((msg: string, kind: 'ok' | 'error' | 'info' = 'info') => {
@@ -58,7 +62,9 @@ export function App() {
 
   useEffect(() => {
     setLoginHandler(() => setSession((s) => (s ? { ...s, authenticated: false } : s)));
-    api.session().then(setSession, () => setSession({ authRequired: false, authenticated: true }));
+    api.session().then(setSession, (e) =>
+      e instanceof TypeError || !navigator.onLine ? setOffline(true) : setSession({ authRequired: false, authenticated: true }),
+    );
   }, []);
 
   useEffect(() => {
@@ -79,6 +85,10 @@ export function App() {
   }, []);
 
   const acct = accounts?.find((a) => a.id === acctId) ?? accounts?.[0];
+  // Remembered for offline use (which profile the kept copies belong to).
+  useEffect(() => {
+    if (acct) localStorage.setItem('ppm.acctCache', JSON.stringify({ id: acct.id, name: acct.name, kind: acct.kind }));
+  }, [acct]);
 
   const confirmLeave = useCallback(() => {
     if (!dirty.current) return true;
@@ -122,6 +132,38 @@ export function App() {
     localStorage.setItem('ppm.acct', id);
   };
 
+  if (offline) {
+    let cached: Account | undefined;
+    try {
+      cached = JSON.parse(localStorage.getItem('ppm.acctCache') ?? 'null') ?? undefined;
+    } catch {
+      /* none */
+    }
+    return (
+      <Ctx.Provider value={{ ...ctx, acct: cached, accounts: cached ? [cached] : [] }}>
+        <div className="app">
+          <header className="topbar">
+            <div className="brand">
+              <span className="logo">≡</span> Plex Manager
+            </div>
+            <nav>
+              <button className="on">Downloads</button>
+            </nav>
+            <div className="spacer" />
+            <button className="link" onClick={() => location.reload()}>Try to connect</button>
+          </header>
+          <div className="content">
+            <DownloadsPage offline />
+          </div>
+          <div className="toasts" aria-live="polite">
+            {toasts.map((t) => (
+              <div key={t.id} className={`toast ${t.kind}`}>{t.msg}</div>
+            ))}
+          </div>
+        </div>
+      </Ctx.Provider>
+    );
+  }
   if (!session) return <div className="boot">Loading…</div>;
   if (session.authRequired && !session.authenticated) return <Login onDone={() => setSession({ ...session, authenticated: true })} />;
   if (!accounts) return <div className="boot">Loading…</div>;
@@ -173,6 +215,7 @@ export function App() {
           {shownTab === 'search' && acct && <SearchPage key={acct.id} />}
           {shownTab === 'recent' && acct && <RecentPage key={acct.id} />}
           {shownTab === 'stats' && acct && <StatsPage key={acct.id} />}
+          {shownTab === 'downloads' && acct && <DownloadsPage key={acct.id} />}
           {shownTab === 'accounts' && <AccountsPage onSelect={selectAccount} />}
         </div>
 

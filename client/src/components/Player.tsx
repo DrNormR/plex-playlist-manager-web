@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { api, errMsg, thumbUrl } from '../api';
-import { useApp } from '../ctx';
+import { useApp, useCanManageLibrary } from '../ctx';
 import type { Item, PlayInfo } from '../types';
 import { Thumb } from './Thumb';
 import { fmtClock, fmtDuration } from '../util';
 import { isFinished } from '../resume';
 import { UpNext, pickNext, showRun, type UpNextChoice } from './UpNext';
+import { rememberPosition } from '../offline';
+
+/** What the player needs for a downloaded copy: a plain MP4, nothing to ask Plex. */
+const localInfo = (i: Item): PlayInfo => ({
+  mode: 'direct', url: i.localUrl!, session: '', duration: i.duration, viewOffset: 0, title: i.title, container: 'mp4',
+  partId: '', mediaId: '', versions: [], audio: [], subtitles: [], chapters: [],
+});
 import { VersionList, rememberVersion, rememberedVersion, versionLabel } from './VersionList';
 
 export interface PlayRequest {
@@ -143,7 +150,9 @@ export function Player({ req, onClose, onProgress }: {
       // before the player has jumped to it).
       if (posMs() < 2000) return;
       lastReport.current = Date.now();
-      api.timeline(acctId, item.ratingKey, state, posMs(), durMs()).catch(() => {});
+      if (item.localId) rememberPosition(item.localId, posMs());
+      // Downloaded copies of Plex titles report too (when online), so Plex keeps the resume point.
+      if (item.ratingKey) api.timeline(acctId, item.ratingKey, state, posMs(), durMs()).catch(() => {});
     },
     [acctId, item, info], // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -166,7 +175,7 @@ export function Player({ req, onClose, onProgress }: {
     hls.current = null;
     el.removeAttribute('src');
     el.load();
-    api.playInfo(acctId, item.ratingKey, forceTranscode, mediaId).then(
+    (item.localUrl ? Promise.resolve(localInfo(item)) : api.playInfo(acctId, item.ratingKey, forceTranscode, mediaId)).then(
       async (i) => {
         if (!live) return;
         setInfo(i);
@@ -234,7 +243,8 @@ export function Player({ req, onClose, onProgress }: {
   const go = useCallback(
     (n: number, finishedCurrent = false) => {
       if (finishedCurrent && item) {
-        api.setWatched(acctId, [item.ratingKey], true).then(() => onProgress?.(), () => {});
+        if (item.ratingKey) api.setWatched(acctId, [item.ratingKey], true).then(() => onProgress?.(), () => {});
+        if (item.localId) rememberPosition(item.localId, 0);
         setQueue((qs) => qs.map((x, i) => (i === index ? { ...x, viewCount: (x.viewCount ?? 0) + 1, viewOffset: undefined } : x)));
       } else if (item && (video.current?.currentTime ?? 0) > 5) {
         report('stopped');
@@ -293,7 +303,7 @@ export function Player({ req, onClose, onProgress }: {
       }
       report('stopped');
       if (autoNext) go(index + 1, true);
-      else api.setWatched(acctId, [item.ratingKey], true).then(() => onProgress?.(), () => {});
+      else if (item.ratingKey) api.setWatched(acctId, [item.ratingKey], true).then(() => onProgress?.(), () => {});
     };
     el.addEventListener('timeupdate', onTime);
     el.addEventListener('pause', onPause);
@@ -439,6 +449,16 @@ export function Player({ req, onClose, onProgress }: {
     }, 1000);
     return () => clearInterval(tick);
   }, [acctId, item, info?.mode]);
+  const canManage = useCanManageLibrary();
+  const canOptimize = canManage && !!item?.ratingKey && !item.localUrl;
+  /** For files that stall: ask Plex for an easy-to-play copy, which the player then uses by itself. */
+  const optimizeThis = () => {
+    if (!item || !confirm(`Have Plex make an easy-to-play copy of “${item.displayTitle}” (Optimized for TV, 1080p)?\n\nIt's kept next to the original and uses extra disk space. Plex works on it in the background; once it's done, Plex Manager plays that copy automatically.`)) return;
+    api.optimize(acctId, item.ratingKey, 'tv').then(
+      () => notify('Plex will optimize it. Check progress with Optimize… on the title.', 'ok'),
+      (e) => notify(errMsg(e), 'error'),
+    );
+  };
   /** Load this item again from a given spot (ms). */
   const restartAt = (ms: number) => {
     setStalled((stalledRef.current = null));
@@ -763,7 +783,7 @@ export function Player({ req, onClose, onProgress }: {
   // Save the resume point if the tab is closed mid-play.
   useEffect(() => {
     const bye = () => {
-      if (item && (video.current?.currentTime ?? 0) > 5) {
+      if (item?.ratingKey && (video.current?.currentTime ?? 0) > 5) {
         navigator.sendBeacon?.(
           `/api/a/${encodeURIComponent(acctId)}/play/${item.ratingKey}/timeline`,
           new Blob([JSON.stringify({ state: 'stopped', time: posMs(), duration: durMs() })], { type: 'application/json' }),
@@ -986,6 +1006,12 @@ export function Player({ req, onClose, onProgress }: {
                 </>
               )}
               <button className="link" onClick={() => restartAt(Math.round(stalled * 1000))}>Try again</button>
+              {canOptimize && (
+                <>
+                  {' · '}
+                  <button className="link" onClick={optimizeThis} title="Have Plex make an easy-to-play copy of this title">Have Plex optimize it</button>
+                </>
+              )}
               {' · '}
               <button className="link" onClick={() => ((lastProgress.current = Date.now()), setStalled((stalledRef.current = null)))}>Keep waiting</button>
             </div>
@@ -993,7 +1019,7 @@ export function Player({ req, onClose, onProgress }: {
           {error && (
             <div className="banner error player-error">
               {error}
-              {info?.mode === 'direct' && !forceTranscode && (
+              {info?.mode === 'direct' && !forceTranscode && !item?.localUrl && (
                 <button className="link" onClick={() => setForceTranscode(true)}>Try converting it instead</button>
               )}
             </div>
@@ -1001,16 +1027,16 @@ export function Player({ req, onClose, onProgress }: {
           </div>
           {info && (
             <div className="player-meta muted small">
-              {info.mode === 'direct' ? 'Direct play' : 'Converted by Plex'} · {[info.container, info.videoCodec, info.audioCodec].filter(Boolean).join(' / ')}
+              {item?.localUrl ? (item.localId ? 'Copy in this browser' : item.ratingKey ? 'Downloaded copy' : 'File on this computer') : info.mode === 'direct' ? 'Direct play' : 'Converted by Plex'} · {[info.container, info.videoCodec, info.audioCodec].filter(Boolean).join(' / ')}
               {info.burnedSubtitle && ' · subtitles drawn in by Plex'}
-              {info.mode === 'direct' && !forceTranscode && (
+              {info.mode === 'direct' && !forceTranscode && !item?.localUrl && (
                 <> · <button className="link" onClick={() => (setStartAt(posMs()), setForceTranscode(true))}>no picture or sound? convert it</button></>
               )}
               {' · '}<button className="link" onClick={() => setHelp(true)}>shortcuts (?)</button>
             </div>
           )}
         </div>
-        {showQueue && single && item && (
+        {showQueue && single && item && !item.localUrl && (
           <div className="player-queue">
             <UpNext acctId={acctId} item={item} choice={upNext} onChoice={setUpNext} />
           </div>

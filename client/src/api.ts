@@ -1,4 +1,4 @@
-import type { CastTarget, PlayInfo, FolderPage, LibraryCompletion, RecentLibrary, StatsData, WatchedItem, AutoDateRule, DateOptions, DatePlan, Account, ArtKind, ArtOption, FullItem, MatchResult, WebImage, Collection, HomeUser, IndexedPlaylist, Item, ItemDetails, Library, LibraryPageResult, Playlist, SearchHub } from './types';
+import type { OptimizeStatus, DownloadJob, DownloadQuality, CastTarget, PlayInfo, FolderPage, LibraryCompletion, RecentLibrary, StatsData, WatchedItem, AutoDateRule, DateOptions, DatePlan, Account, ArtKind, ArtOption, FullItem, MatchResult, WebImage, Collection, HomeUser, IndexedPlaylist, Item, ItemDetails, Library, LibraryPageResult, Playlist, SearchHub } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -107,6 +107,17 @@ export const api = {
   imageSearch: (q: string, page = 0) =>
     call<{ results: WebImage[]; cached: boolean }>('GET', `/api/image-search?q=${encodeURIComponent(q)}&page=${page}`),
 
+  optimizeStatus: (acct: string, rk: string) => call<OptimizeStatus>('GET', `${a(acct)}/optimize/${rk}`),
+  optimize: (acct: string, rk: string, target: 'tv' | 'mobile' | 'original', unwatched = false) =>
+    call('POST', `${a(acct)}/optimize`, { ratingKey: rk, target, unwatched }),
+  cancelOptimize: (acct: string, id: string) => call('DELETE', `${a(acct)}/optimize/request/${id}`),
+  downloads: (acct: string) => call<DownloadJob[]>('GET', `${a(acct)}/downloads`),
+  addDownloads: (acct: string, quality: DownloadQuality, items: (Partial<Item> & { mediaId?: string })[]) =>
+    call<{ added: number }>('POST', `${a(acct)}/downloads`, { quality, items }),
+  retryDownload: (acct: string, id: string) => call('POST', `${a(acct)}/downloads/${id}/retry`),
+  deleteDownload: (acct: string, id: string) => call('DELETE', `${a(acct)}/downloads/${id}`),
+  /** The finished MP4 (for playing or keeping); `save` makes the browser save it as a file. */
+  downloadUrl: (acct: string, id: string, save = false) => `${a(acct)}/downloads/${id}/file${save ? '?save=1' : ''}`,
   playInfo: (acct: string, rk: string, transcode = false, media?: string) => {
     const q = new URLSearchParams();
     if (transcode) q.set('transcode', '1');

@@ -10,6 +10,10 @@ export interface Account {
 
 export interface Item {
   ratingKey: string;
+  /** A downloaded copy to play instead of asking Plex (object URL of a browser copy, or a server download). */
+  localUrl?: string;
+  /** Id of the browser copy, so the player can remember where you were. */
+  localId?: string;
   playlistItemID?: string;
   title: string;
   displayTitle: string;
@@ -303,4 +307,34 @@ export interface WebImage {
   title?: string;
   source?: string;
   link?: string;
+}
+
+export type DownloadQuality = '1080' | '720' | '480';
+export interface DownloadJob {
+  id: string;
+  ratingKey: string;
+  quality: DownloadQuality;
+  title: string;
+  displayTitle: string;
+  type: string;
+  grandparentTitle?: string;
+  parentIndex?: number;
+  index?: number;
+  year?: number;
+  thumb?: string;
+  duration?: number;
+  state: 'queued' | 'converting' | 'packing' | 'ready' | 'failed';
+  progress: number;
+  error?: string;
+  size?: number;
+  createdAt: number;
+  readyAt?: number;
+  fileName: string;
+}
+
+export interface OptimizeStatus {
+  /** Optimized copies the title already has. */
+  versions: { id: string; title: string; resolution?: string }[];
+  /** Requests in Plex's Background Processing list for it (or its show/season). */
+  requests: { id: string; target: string; resolution?: string; whole: boolean; done: number; total: number; failed: string[] }[];
 }
