@@ -57,3 +57,17 @@ test('continuePoint: labels and specials', () => {
   assert.deepEqual(continuePoint([ep(0, 1), ep(1, 1)])!.run.map((x) => x.ratingKey), ['1-1']);
   assert.equal(continuePoint([]), null);
 });
+
+// ---- download time left
+import { fmtLeft, timeLeft } from './util.ts';
+
+test('timeLeft: pace so far, only once there is enough to go on', () => {
+  assert.equal(timeLeft(0, 0.5, 60_000), null); // not started
+  assert.equal(timeLeft(1_000, 0.5, 5_000), null); // too early
+  assert.equal(timeLeft(0, 0.01, 60_000), null); // too little done
+  assert.equal(timeLeft(1, 0.25, 60_001), 180_000); // a quarter in a minute: three more
+  assert.equal(fmtLeft(180_000), 'about 3 min left');
+  assert.equal(fmtLeft(20_000), 'less than a minute left');
+  assert.equal(fmtLeft(65 * 60_000), 'about 1 h 5 min left');
+  assert.equal(fmtLeft(null), '');
+});

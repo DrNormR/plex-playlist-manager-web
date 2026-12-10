@@ -5,7 +5,7 @@ import type { DownloadJob, Item } from '../types';
 import { Thumb } from '../components/Thumb';
 import { Player, type PlayRequest } from '../components/Player';
 import { canKeep, gb, keep, keptUrl, listKept, removeKept, storageInfo, type KeptCopy } from '../offline';
-import { fmtClock, fmtDuration } from '../util';
+import { fmtClock, fmtDuration, fmtLeft, timeLeft } from '../util';
 
 const STATE: Record<DownloadJob['state'], string> = {
   queued: 'Waiting',
@@ -42,6 +42,7 @@ export function DownloadsPage({ offline }: { offline?: boolean }) {
   const [kept, setKept] = useState<KeptCopy[]>(listKept);
   const [space, setSpace] = useState<{ used: number; free: number } | null>(null);
   const [saving, setSaving] = useState<Record<string, number>>({});
+  const savingSince = useRef<Record<string, number>>({});
   const aborts = useRef<Record<string, AbortController>>({});
   const [playing, setPlaying] = useState<PlayRequest | null>(null);
   const keepable = canKeep();
@@ -73,6 +74,7 @@ export function DownloadsPage({ offline }: { offline?: boolean }) {
     const ac = new AbortController();
     aborts.current[j.id] = ac;
     setSaving((s) => ({ ...s, [j.id]: 0 }));
+    savingSince.current[j.id] = Date.now();
     try {
       await keep(
         { id: j.id, acctId, ratingKey: j.ratingKey, title: j.title, displayTitle: j.displayTitle, type: j.type, grandparentTitle: j.grandparentTitle, parentIndex: j.parentIndex, index: j.index, duration: j.duration, quality: j.quality },
@@ -121,6 +123,8 @@ export function DownloadsPage({ offline }: { offline?: boolean }) {
   };
 
   const isKept = (id: string) => kept.some((c) => c.id === id);
+  /** Downloads Plex will do before this one (one at a time, in the order they were added). */
+  const ahead = (j: DownloadJob) => (jobs ?? []).filter((x) => x.createdAt < j.createdAt && (x.state === 'queued' || x.state === 'converting' || x.state === 'packing')).length;
 
   return (
     <div className="page narrow downloads">
@@ -159,13 +163,23 @@ export function DownloadsPage({ offline }: { offline?: boolean }) {
                     {j.duration ? ` · ${fmtDuration(j.duration)}` : ''}
                     {j.size ? ` · ${gb(j.size)}` : ''}
                     {' · '}
-                    <span className={j.state === 'failed' ? 'err-text' : ''}>{STATE[j.state]}{j.state === 'converting' ? ` ${Math.floor(j.progress * 100)}%` : ''}</span>
+                    <span className={j.state === 'failed' ? 'err-text' : ''}>
+                      {STATE[j.state]}
+                      {j.state === 'converting' ? ` ${Math.floor(j.progress * 100)}%` : ''}
+                      {j.state === 'converting' && timeLeft(j.startedAt, j.progress) !== null ? ` · ${fmtLeft(timeLeft(j.startedAt, j.progress))}` : ''}
+                      {j.state === 'queued' && ahead(j) ? ` (${ahead(j)} ahead)` : ''}
+                    </span>
                     {j.error ? `: ${j.error}` : ''}
                   </div>
                   {(j.state === 'converting' || j.id in saving) && (
                     <div className="dl-bar"><div style={{ width: `${((j.id in saving ? saving[j.id] : j.progress) * 100).toFixed(1)}%` }} /></div>
                   )}
-                  {j.id in saving && <div className="muted small">Saving into this browser… {Math.floor(saving[j.id] * 100)}%</div>}
+                  {j.id in saving && (
+                    <div className="muted small">
+                      Saving into this browser… {Math.floor(saving[j.id] * 100)}%
+                      {timeLeft(savingSince.current[j.id], saving[j.id]) !== null ? ` · ${fmtLeft(timeLeft(savingSince.current[j.id], saving[j.id]))}` : ''}
+                    </div>
+                  )}
                 </div>
                 <div className="dl-actions">
                   {j.state === 'ready' && (

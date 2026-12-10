@@ -43,6 +43,8 @@ export interface DownloadJob {
   state: 'queued' | 'converting' | 'packing' | 'ready' | 'failed';
   /** 0..1 while converting. */
   progress: number;
+  /** When converting started (ms), for the time-left estimate. */
+  startedAt?: number;
   error?: string;
   size?: number;
   createdAt: number;
@@ -197,7 +199,7 @@ async function worker() {
   const acct = getConfig().accounts.find((a) => a.id === j.acctId);
   const abort = new AbortController();
   running = { id: j.id, abort };
-  Object.assign(j, { state: 'converting', progress: 0, error: undefined });
+  Object.assign(j, { state: 'converting', progress: 0, error: undefined, startedAt: Date.now() });
   save();
   try {
     if (!acct) throw new Error('That profile was removed');

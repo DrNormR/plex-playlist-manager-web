@@ -80,3 +80,22 @@ export const TYPE_LABEL: Record<string, string> = {
 export function plural(n: number, word: string) {
   return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 }
+
+/**
+ * Time left (ms) for something that started at `startedAt` and is `progress` (0..1) done, at the
+ * pace so far. Null until there's enough to go on (the first moments are slow and misleading).
+ */
+export function timeLeft(startedAt: number | undefined, progress: number, now = Date.now()) {
+  if (!startedAt || progress < 0.03 || progress >= 1) return null;
+  const spent = now - startedAt;
+  if (spent < 8000) return null;
+  return (spent / progress) * (1 - progress);
+}
+
+/** "about 3 min left", "less than a minute left", "about 1 h 5 min left". */
+export function fmtLeft(ms: number | null) {
+  if (ms === null) return '';
+  const min = Math.round(ms / 60000);
+  if (min < 1) return 'less than a minute left';
+  return min < 60 ? `about ${min} min left` : `about ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''} left`;
+}
