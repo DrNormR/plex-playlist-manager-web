@@ -499,3 +499,16 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .pc-preview img { width: 200px; max-height: 130px; object-fit: contain; background: #000; border: 1px solid #ffffff55; border-radius: 4px; box-shadow: 0 2px 10px #000a; }
 .pc-preview-ch { color: #ddd; }
 .scrub-vid { display: none; }
+
+/* Seasons & episodes in the title panel */
+.panel-back { padding: 8px 12px 0; }
+.ep-season { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--panel-2); border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 7px 10px; color: inherit; }
+.ep-caret { width: 1em; color: var(--muted); }
+.ep-row { display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; }
+.ep-row:hover { background: var(--panel-2); }
+.ep-row.ep-done .ep-open { opacity: .65; }
+.ep-play { padding: 2px 7px; font-size: .8em; }
+.ep-open { display: flex; gap: 8px; align-items: baseline; min-width: 0; text-align: left; color: inherit; text-decoration: none; }
+.ep-open:hover .ellipsis { text-decoration: underline; }
+.ep-num { min-width: 2.6em; font-variant-numeric: tabular-nums; }
+.upnext-opt.off { opacity: .6; cursor: default; }

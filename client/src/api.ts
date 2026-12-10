@@ -75,6 +75,8 @@ export const api = {
   search: (acct: string, q: string) => call<SearchHub[]>('GET', `${a(acct)}/search?q=${encodeURIComponent(q)}`),
   item: (acct: string, rk: string) => call<ItemDetails>('GET', `${a(acct)}/items/${rk}`),
   children: (acct: string, rk: string) => call<Item[]>('GET', `${a(acct)}/items/${rk}/children`),
+  /** All episodes of a show/season (tracks of an artist/album), in order. */
+  leaves: (acct: string, rk: string) => call<Item[]>('GET', `${a(acct)}/items/${rk}/leaves`),
   removeFromCollection: (acct: string, id: string, ratingKey: string) =>
     call('POST', `${a(acct)}/collections/${id}/apply`, { remove: [ratingKey], order: [] }),
 

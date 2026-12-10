@@ -6,12 +6,13 @@ import { Thumb } from './Thumb';
 import { ArtworkDialog } from './ArtworkDialog';
 import { EditDialog, type EditTab } from './EditDialog';
 import { Player, type PlayRequest } from './Player';
-import { VersionList, rememberVersion } from './VersionList';
+import { VersionList, rememberVersion, rememberedVersion } from './VersionList';
 import { Modal } from './Modal';
 import type { MediaVersion } from '../types';
 import { AddModeSelect, resolveForAdd, useAddMode } from './addMode';
 import { entryMatcher, isGroupType, refreshIndexedPlaylist, updatePlaylistIndex, usePlaylistIndex } from './playlistIndex';
 import { TYPE_LABEL, cmpText, fmtClock, fmtDuration, plural } from '../util';
+import { EpisodeList, continuePoint } from './EpisodeList';
 
 const COLLECTABLE = ['movie', 'show', 'artist', 'album'];
 
@@ -30,7 +31,19 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
   const { acct } = useApp();
   const [details, setDetails] = useState<ItemDetails | null>(null);
   const [artOpen, setArtOpen] = useState(false);
-  const [tab, setTab] = useState<'playlists' | 'collections'>('playlists');
+  const hasEps = item.type === 'show' || item.type === 'season';
+  const [tab, setTab] = useState<'episodes' | 'playlists' | 'collections'>(hasEps ? 'episodes' : 'playlists');
+  /** An episode opened from the show's list; shown in place of the show until "back". */
+  const [opened, setOpened] = useState<Item | null>(null);
+  const [eps, setEps] = useState<Item[] | null>(null);
+  const [epsError, setEpsError] = useState('');
+  const loadEps = () => {
+    if (!hasEps) return;
+    api.leaves(acct!.id, item.ratingKey).then(
+      (e) => (setEps(e), setEpsError('')),
+      (e) => setEpsError(errMsg(e)),
+    );
+  };
 
   const loadDetails = async () => {
     try {
@@ -44,8 +57,14 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
   useEffect(() => {
     setDetails(null);
     loadDetails();
+    setOpened(null);
+    setTab(hasEps ? 'episodes' : 'playlists');
+    setEps(null);
+    setEpsError('');
+    loadEps();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.ratingKey, acct?.id]);
+  const cont = useMemo(() => (eps ? continuePoint(eps) : null), [eps]);
 
   const shown = details ?? item;
   const square = ['track', 'album', 'artist'].includes(item.type);
@@ -68,9 +87,28 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
     const ok = await busy(watched ? 'Marking watched…' : 'Marking unwatched…', () => api.setWatched(acct!.id, [item.ratingKey], watched));
     if (!ok) return;
     notify(`${shown.displayTitle}: marked ${watched ? 'watched' : 'unwatched'} for ${acct!.name}`, 'ok');
+    loadEps();
     const d = await loadDetails();
     if (d) onItemChanged?.(d);
   };
+  const refresh = () => {
+    loadEps();
+    loadDetails().then((d) => d && onItemChanged?.(d));
+  };
+  /** Play episodes of this show; the queue carries on through them, titled with the show. */
+  const playEps = (queue: Item[], index: number, offset: number) =>
+    setPlaying({ queue, index, offset, mediaId: rememberedVersion(queue[index].ratingKey), title: queue[index].grandparentTitle ?? shown.displayTitle });
+
+  if (opened) {
+    return (
+      <div className="membership">
+        <div className="panel-back">
+          <button className="link" onClick={() => (setOpened(null), refresh())}>← {shown.displayTitle}</button>
+        </div>
+        <TitlePanel key={opened.ratingKey} item={opened} onAddedToPlaylist={onAddedToPlaylist} onItemChanged={() => loadEps()} />
+      </div>
+    );
+  }
 
   return (
     <div className="membership">
@@ -90,7 +128,7 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
           )}
         </Modal>
       )}
-      {playing && <Player req={playing} onClose={() => setPlaying(null)} onProgress={() => loadDetails().then((d) => d && onItemChanged?.(d))} />}
+      {playing && <Player req={playing} onClose={() => setPlaying(null)} onProgress={refresh} />}
       <div className="member-head">
         <Thumb acct={acct!.id} path={shown.thumb} w={80} h={120} square={square} />
         <div className="grow">
@@ -108,6 +146,15 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
               {['movie', 'episode', 'clip'].includes(item.type) && (
                 <button className="small-btn primary" onClick={() => setPlaying({ queue: [{ ...item, ...shown }], index: 0, offset: shown.viewOffset ?? 0 })} title={shown.viewOffset ? `Resume at ${fmtClock(shown.viewOffset)}` : 'Play'}>
                   ▶ {shown.viewOffset ? 'Resume' : 'Play'}
+                </button>
+              )}
+              {hasEps && cont && (
+                <button
+                  className="small-btn primary"
+                  onClick={() => playEps(cont.run, cont.index, cont.offset)}
+                  title={`${cont.ep.title}${cont.offset ? ` (at ${fmtClock(cont.offset)})` : ''}, then carry on through the show`}
+                >
+                  ▶ {cont.label}
                 </button>
               )}
               {['movie', 'episode', 'clip'].includes(item.type) && (details?.versionCount ?? 0) > 1 && (
@@ -140,18 +187,27 @@ export function TitlePanel({ item, onItemChanged, onAddedToPlaylist, onReplaced 
         <div className="muted pad">Open the Collections tab to edit this collection.</div>
       ) : (
         <>
-          {canCollect && (
+          {(canCollect || hasEps) && (
             <div className="seg pad-x">
+              {hasEps && (
+                <button className={tab === 'episodes' ? 'on' : ''} onClick={() => setTab('episodes')}>
+                  {item.type === 'show' ? 'Seasons & episodes' : 'Episodes'}
+                </button>
+              )}
               <button className={tab === 'playlists' ? 'on' : ''} onClick={() => setTab('playlists')}>Playlists</button>
-              <button className={tab === 'collections' ? 'on' : ''} onClick={() => setTab('collections')}>
-                Collections{details?.collections.length ? ` (${details.collections.length})` : ''}
-              </button>
+              {canCollect && (
+                <button className={tab === 'collections' ? 'on' : ''} onClick={() => setTab('collections')}>
+                  Collections{details?.collections.length ? ` (${details.collections.length})` : ''}
+                </button>
+              )}
             </div>
           )}
-          {tab === 'playlists' || !canCollect ? (
-            <PlaylistChecks item={item} onAdded={onAddedToPlaylist} />
-          ) : (
+          {tab === 'episodes' && hasEps ? (
+            <EpisodeList eps={eps} error={epsError} start={cont?.ep} onOpen={setOpened} onPlay={playEps} />
+          ) : tab === 'collections' && canCollect ? (
             <CollectionChecks item={item} details={details} setDetails={setDetails} />
+          ) : (
+            <PlaylistChecks item={item} onAdded={onAddedToPlaylist} />
           )}
         </>
       )}

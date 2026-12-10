@@ -86,6 +86,8 @@ fighting the Plex UI. It replaces the old WinForms
   - Fine scrubbing: **, / .** one frame back/forward (pauses; uses the file's frame rate), **Shift+← / →** 1 second, **Home / End** start / near the end, **[ / ]** previous/next chapter.
 - **Seek preview:** hover the seek bar to see the time, the chapter, and a picture. The picture comes from Plex's preview thumbnails if the library makes them (Plex: Settings → Library → *Generate video preview thumbnails*). Otherwise it's a real frame for files that play directly, or the nearest chapter image for converted ones. Chapters show as ticks on the bar.
 - **📷 Copy frame** (Shift+C or Ctrl/⌘+C) copies the picture on screen, at full size, as a PNG. Browsers only allow copying on https (e.g. through Cloudflare); on a plain http address it saves the PNG instead.
+- **TV shows:** a show's (or season's) panel has a **Seasons & episodes** tab: click an episode to open it, or ▶ to play it and carry on through the show. **▶ Continue SxxEyy** picks up after the episode watched last.
+- **Next episode:** when an episode plays on its own, *Up next* offers the show's next episode alongside the playlists it's in. Once picked, episodes played on their own carry on by default.
 - Speed (0.5×–2×), volume and mute are remembered.
 - **Play version:** for titles with several files (versions), the title panel has **Play version…**, and the player has a version menu and an **ⓘ** panel (key **I**).
   - Each version shows its file name and full path, run time, resolution, video and audio format, bitrate, size, container and edition.

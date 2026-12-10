@@ -610,6 +610,13 @@ acctRouter.get('/items/:rk/children', async (req, res) => {
   res.json(items.map(normItem));
 });
 
+/** Every episode of a show or season (or track of an artist/album), in order, with this profile's watch state. */
+acctRouter.get('/items/:rk/leaves', async (req, res) => {
+  const { items } = await pms(res).getAll(`/library/metadata/${req.params.rk}/allLeaves`);
+  const n = (v: unknown) => Number(v ?? 0);
+  res.json(items.sort((a: any, b: any) => n(a.parentIndex) - n(b.parentIndex) || n(a.index) - n(b.index)).map(normItem));
+});
+
 registerMetadataRoutes(acctRouter, pms, libPms);
 registerDateRoutes(acctRouter, libPms);
 registerActivityRoutes(acctRouter, pms, libPms, (req) => findAccount(String((req.params as Record<string, string>).acct)));

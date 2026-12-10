@@ -6,7 +6,7 @@ import type { Item, PlayInfo } from '../types';
 import { Thumb } from './Thumb';
 import { fmtClock, fmtDuration } from '../util';
 import { isFinished } from '../resume';
-import { UpNext, pickNext, type UpNextChoice } from './UpNext';
+import { UpNext, pickNext, showRun, type UpNextChoice } from './UpNext';
 import { VersionList, rememberVersion, rememberedVersion, versionLabel } from './VersionList';
 
 export interface PlayRequest {
@@ -310,6 +310,29 @@ export function Player({ req, onClose, onProgress }: {
   /** Switch from a single title to the chosen playlist, and play on from there. */
   const continueInto = async (c: UpNextChoice, finished: boolean) => {
     const cur = item;
+    if (c.showKey) {
+      // Carry on with the show: the queue becomes its episodes, so the one after keeps going too.
+      try {
+        const run = showRun(await api.leaves(acctId, c.showKey), cur);
+        const { items: marked, target } = pickNext(run, cur, 'after', finished);
+        if (!target) {
+          notify(`That was the last episode of ${c.title}`, 'ok');
+          onClose();
+          return;
+        }
+        setQueue(marked);
+        setTitle(c.title);
+        setUpNext(null);
+        setForceTranscode(false);
+        setStartAt(target.offset);
+        setMediaId(rememberedVersion(marked[target.index].ratingKey));
+        setIndex(target.index);
+      } catch (e) {
+        notify(errMsg(e), 'error');
+        onClose();
+      }
+      return;
+    }
     try {
       const { playlist, items } = await api.playlist(acctId, c.playlistId);
       const { items: marked, target } = pickNext(items, cur, c.mode, finished);
