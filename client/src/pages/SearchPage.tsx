@@ -7,6 +7,8 @@ import { TitlePanel } from '../components/TitlePanel';
 import { useSearch } from '../components/useSearch';
 import { invalidatePlaylistIndex } from '../components/playlistIndex';
 import { TYPE_LABEL } from '../util';
+import { rowClick, useRangePick } from '../components/rangePick';
+import { SidePanel } from '../components/SidePanel';
 
 export function SearchPage() {
   const { acct } = useApp();
@@ -20,13 +22,11 @@ export function SearchPage() {
     sessionStorage.setItem('ppm.q', q);
   }, [q]);
 
-  const toggle = (i: Item) =>
-    setPicked((p) => {
-      const n = new Map(p);
-      if (n.has(i.ratingKey)) n.delete(i.ratingKey);
-      else n.set(i.ratingKey, i);
-      return n;
-    });
+  // Ticking: Shift for a range across all the results (in the order shown).
+  const [showTicked, setShowTicked] = useState(true);
+  const rangePick = useRangePick(picked, (p) => (setPicked(p), setShowTicked(true)));
+  const list = hubs.filter((h) => h.type !== 'playlist').flatMap((h) => h.items);
+  const pick = (i: Item, shift: boolean) => rangePick(list, i, shift);
 
   return (
     <div className="split search-page">
@@ -48,7 +48,7 @@ export function SearchPage() {
         {loading && <div className="muted pad">Searching…</div>}
         {!q.trim() && (
           <div className="empty-state">
-            Search for a title, then click it to see and change which playlists it's in. Tick several to add them anywhere at once.
+            Search for a title, then click it to see and change which playlists it's in. Tick several (Shift-click ticks a range) to add them anywhere at once.
           </div>
         )}
         <div className="results">
@@ -59,10 +59,11 @@ export function SearchPage() {
                 <div
                   key={i.ratingKey}
                   className={`result ${focus?.ratingKey === i.ratingKey ? 'focus' : ''} ${picked.has(i.ratingKey) ? 'on' : ''}`}
-                  onClick={() => setFocus(i)}
+                  onClick={(e) => rowClick(e, (shift) => i.type !== 'collection' && pick(i, shift), () => (setFocus(i), setShowTicked(false)))}
+                  onMouseDown={(e) => e.shiftKey && e.preventDefault() /* no text selection on Shift-click */}
                 >
                   {i.type !== 'collection' && (
-                    <input type="checkbox" checked={picked.has(i.ratingKey)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(i)} />
+                    <input type="checkbox" checked={picked.has(i.ratingKey)} onClick={(e) => (e.stopPropagation(), pick(i, e.shiftKey))} onChange={() => {}} title="Tick (Shift-click for a range)" />
                   )}
                   <Thumb acct={acct!.id} path={i.thumb} w={32} h={48} square={['track', 'album', 'artist'].includes(i.type)} />
                   <span className="grow">
@@ -82,11 +83,16 @@ export function SearchPage() {
       </section>
 
       <aside className="sidebar sidebar-right">
-        {focus ? (
-          <TitlePanel key={focus.ratingKey} item={focus} onReplaced={(_old, fresh) => setFocus(fresh)} />
-        ) : (
-          <div className="muted pad">Click a search result to see which playlists it's in.</div>
-        )}
+        <SidePanel
+          picked={picked}
+          showTicked={showTicked}
+          onShowTicked={setShowTicked}
+          onClear={() => setPicked(new Map())}
+          focusTitle={focus?.displayTitle}
+          empty={<div className="muted pad">Click a search result to see which playlists it's in. Tick several (Shift-click for a range) to add them anywhere at once.</div>}
+        >
+          {focus && <TitlePanel key={focus.ratingKey} item={focus} onReplaced={(_old, fresh) => setFocus(fresh)} />}
+        </SidePanel>
       </aside>
 
       {adding && (

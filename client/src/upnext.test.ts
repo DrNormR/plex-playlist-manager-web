@@ -71,3 +71,29 @@ test('timeLeft: pace so far, only once there is enough to go on', () => {
   assert.equal(fmtLeft(65 * 60_000), 'about 1 h 5 min left');
   assert.equal(fmtLeft(null), '');
 });
+
+// ---- ticking several titles
+import { pickRange } from './components/rangePick.ts';
+import { coverage } from './components/MultiPlaylistChecks.tsx';
+
+test('pickRange: Shift ticks the whole range like the anchor, skipping collections', () => {
+  const list = ['a', 'b', 'c', 'd', 'e'].map((k) => it(k));
+  list[2] = it('c', { type: 'collection' });
+  let r = pickRange(list, new Map(), null, list[1], false); // tick b
+  r = pickRange(list, r.picked, r.anchor, list[4], true); // Shift-click e
+  assert.deepEqual([...r.picked.keys()].sort(), ['b', 'd', 'e']);
+  // Upwards works too, and unticking the anchor then Shift-clicking unticks a range.
+  r = pickRange(list, r.picked, null, list[4], false); // untick e (new anchor, off)
+  r = pickRange(list, r.picked, r.anchor, list[3], true);
+  assert.deepEqual([...r.picked.keys()], ['b']);
+  // Shift without an anchor is a plain tick.
+  assert.deepEqual([...pickRange(list, new Map(), null, list[0], true).picked.keys()], ['a']);
+});
+
+test('coverage: all, some or none of the ticked titles in a playlist', () => {
+  const p = { entries: [{ pid: '1', rk: 'a' }, { pid: '2', rk: 'x', gk: 'show' }] } as any;
+  assert.equal(coverage(p, [it('a')]).state, 'all');
+  assert.equal(coverage(p, [it('a'), it('b')]).state, 'some');
+  assert.equal(coverage(p, [it('b')]).state, 'none');
+  assert.equal(coverage(p, [it('show', { type: 'show' })]).state, 'all'); // a show counts by its episodes
+});

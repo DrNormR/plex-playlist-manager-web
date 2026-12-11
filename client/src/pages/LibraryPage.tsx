@@ -4,6 +4,8 @@ import { useApp, useCanManageLibrary } from '../ctx';
 import type { FolderPage, Item, Library } from '../types';
 import { Thumb } from '../components/Thumb';
 import { TitlePanel } from '../components/TitlePanel';
+import { rowClick, useRangePick } from '../components/rangePick';
+import { SidePanel } from '../components/SidePanel';
 import { TargetPicker } from '../components/TargetPicker';
 import { DatesDialog } from '../components/DatesDialog';
 import { AddModeSelect, hasGroups, resolveForAdd, useAddMode } from '../components/addMode';
@@ -229,13 +231,10 @@ export function LibraryPage() {
   const shown = notInPlaylist && inPlaylists ? baseList.filter((i) => !inPlaylists.has(i.ratingKey)) : baseList;
 
   // ---- actions
-  const togglePick = (i: Item) =>
-    setPicked((p) => {
-      const n = new Map(p);
-      if (n.has(i.ratingKey)) n.delete(i.ratingKey);
-      else n.set(i.ratingKey, i);
-      return n;
-    });
+  // Ticking: Shift for a range in the order shown.
+  const [showTicked, setShowTicked] = useState(true);
+  const rangePick = useRangePick(picked, (p) => (setPicked(p), setShowTicked(true)));
+  const togglePick = (i: Item, shift = false) => rangePick(shown, i, shift);
 
   const rememberQuick = (t: QuickTarget | null) => {
     setQuick(t);
@@ -466,10 +465,10 @@ export function LibraryPage() {
           {shown.map((i) =>
             view === 'grid' ? (
               <GridCard key={i.ratingKey} item={i} acctId={acctId} focused={focus?.ratingKey === i.ratingKey} picked={picked.has(i.ratingKey)}
-                onFocus={() => setFocus(i)} onPick={() => togglePick(i)} onDrill={() => drill(i)} quick={quick} onQuick={() => quickAdd(i)} />
+                onFocus={() => (setFocus(i), setShowTicked(false))} onPick={(shift) => togglePick(i, shift)} onDrill={() => drill(i)} quick={quick} onQuick={() => quickAdd(i)} />
             ) : (
               <ListRow key={i.ratingKey} item={i} acctId={acctId} focused={focus?.ratingKey === i.ratingKey} picked={picked.has(i.ratingKey)}
-                onFocus={() => setFocus(i)} onPick={() => togglePick(i)} onDrill={() => drill(i)} quick={quick} onQuick={() => quickAdd(i)} />
+                onFocus={() => (setFocus(i), setShowTicked(false))} onPick={(shift) => togglePick(i, shift)} onDrill={() => drill(i)} quick={quick} onQuick={() => quickAdd(i)} />
             ),
           )}
           {folders && folder && !shown.length && !shownFolders.length && (
@@ -481,7 +480,19 @@ export function LibraryPage() {
       </main>
 
       <aside className="sidebar sidebar-right">
-        {focus ? (
+        <SidePanel
+          picked={picked}
+          showTicked={showTicked}
+          onShowTicked={setShowTicked}
+          onClear={() => setPicked(new Map())}
+          focusTitle={focus?.displayTitle}
+          empty={
+            <div className="muted pad">
+              Click a title to see its details and which playlists it's in. Double-click a show or album to open it. Tick several (Shift-click for a range) to add them to playlists together.
+            </div>
+          }
+        >
+        {focus && (
           <TitlePanel
             key={focus.ratingKey}
             item={focus}
@@ -510,11 +521,8 @@ export function LibraryPage() {
               setTrail(patch);
             }}
           />
-        ) : (
-          <div className="muted pad">
-            Click a title to see its details and which playlists it's in. Double-click a show or album to open it.
-          </div>
         )}
+        </SidePanel>
       </aside>
 
       {adding && (
@@ -541,7 +549,8 @@ interface CardProps {
   picked: boolean;
   quick: QuickTarget | null;
   onFocus: () => void;
-  onPick: () => void;
+  /** Tick or untick; `shift` ticks a range. */
+  onPick: (shift: boolean) => void;
   onDrill: () => void;
   onQuick: () => void;
 }
@@ -560,8 +569,8 @@ function watched(i: Item) {
 function ListRow({ item: i, acctId, focused, picked, quick, onFocus, onPick, onDrill, onQuick }: CardProps) {
   const canDrill = DRILLABLE.includes(i.type);
   return (
-    <div className={`lib-row ${focused ? 'focus' : ''} ${picked ? 'on' : ''}`} onClick={onFocus} onDoubleClick={() => canDrill && onDrill()}>
-      <input type="checkbox" checked={picked} onClick={(e) => e.stopPropagation()} onChange={onPick} aria-label="Select" />
+    <div className={`lib-row ${focused ? 'focus' : ''} ${picked ? 'on' : ''}`} onClick={(e) => rowClick(e, (shift) => i.type !== 'collection' && onPick(shift), onFocus)} onMouseDown={(e) => e.shiftKey && e.preventDefault()} onDoubleClick={() => canDrill && onDrill()}>
+      <input type="checkbox" checked={picked} onClick={(e) => (e.stopPropagation(), onPick(e.shiftKey))} onChange={() => {}} aria-label="Select" title="Tick (Shift-click for a range)" />
       <Thumb acct={acctId} path={i.thumb} w={30} h={45} square={['album', 'artist', 'track'].includes(i.type)} />
       <span className="grow ellipsis" title={i.displayTitle}>
         {i.type === 'episode' ? `E${String(i.index ?? '?').padStart(2, '0')} · ${i.title}` : i.type === 'track' ? `${i.index ?? ''}. ${i.title}` : i.title}
@@ -586,10 +595,10 @@ function GridCard({ item: i, acctId, focused, picked, quick, onFocus, onPick, on
   const square = ['album', 'artist', 'track'].includes(i.type);
   const wide = i.type === 'episode';
   return (
-    <div className={`lib-card ${focused ? 'focus' : ''} ${picked ? 'on' : ''} ${wide ? 'wide' : ''}`} onClick={onFocus} onDoubleClick={() => canDrill && onDrill()}>
+    <div className={`lib-card ${focused ? 'focus' : ''} ${picked ? 'on' : ''} ${wide ? 'wide' : ''}`} onClick={(e) => rowClick(e, (shift) => i.type !== 'collection' && onPick(shift), onFocus)} onMouseDown={(e) => e.shiftKey && e.preventDefault()} onDoubleClick={() => canDrill && onDrill()}>
       <div className="poster">
         <Thumb acct={acctId} path={i.thumb} w={wide ? 220 : 130} h={wide ? 124 : 195} square={square} />
-        <input type="checkbox" checked={picked} onClick={(e) => e.stopPropagation()} onChange={onPick} aria-label="Select" />
+        <input type="checkbox" checked={picked} onClick={(e) => (e.stopPropagation(), onPick(e.shiftKey))} onChange={() => {}} aria-label="Select" title="Tick (Shift-click for a range)" />
         {watched(i) && <span className="badge-watched">✓</span>}
         {quick && i.type !== 'collection' && (
           <button className="quick-btn" title={`Add to “${quick.title}”`} onClick={(e) => (e.stopPropagation(), onQuick())}>+</button>

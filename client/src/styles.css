@@ -533,3 +533,6 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .dl-quality { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .opt-status { display: flex; flex-direction: column; gap: 3px; margin: 8px 0; padding: 8px 10px; background: var(--panel-2); border-radius: var(--radius); }
 .opt-req { display: flex; gap: 8px; align-items: center; }
+.side-switch { padding-top: 8px; }
+.side-switch button { min-width: 0; overflow: hidden; }
+.multi-names { margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
