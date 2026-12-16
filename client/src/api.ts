@@ -1,4 +1,4 @@
-import type { OptimizeStatus, DownloadJob, DownloadQuality, CastTarget, PlayInfo, FolderPage, LibraryCompletion, RecentLibrary, StatsData, WatchedItem, AutoDateRule, DateOptions, DatePlan, Account, ArtKind, ArtOption, FullItem, MatchResult, WebImage, Collection, HomeUser, IndexedPlaylist, Item, ItemDetails, Library, LibraryPageResult, Playlist, SearchHub } from './types';
+import type { BackupHistory, BackupInfo, BackupSnapshot, BackupSource, RestoreResult, OptimizeStatus, DownloadJob, DownloadQuality, CastTarget, PlayInfo, FolderPage, LibraryCompletion, RecentLibrary, StatsData, WatchedItem, AutoDateRule, DateOptions, DatePlan, Account, ArtKind, ArtOption, FullItem, MatchResult, WebImage, Collection, HomeUser, IndexedPlaylist, Item, ItemDetails, Library, LibraryPageResult, Playlist, SearchHub } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -54,6 +54,13 @@ export const api = {
     call<Playlist>('POST', `${a(acct)}/playlists`, { title, ratingKeys, itemType }),
   renamePlaylist: (acct: string, id: string, title: string) => call('PUT', `${a(acct)}/playlists/${id}`, { title }),
   deletePlaylist: (acct: string, id: string) => call('DELETE', `${a(acct)}/playlists/${id}`),
+  backups: (acct: string) => call<BackupInfo>('GET', `${a(acct)}/backups`),
+  backupNow: (acct: string) => call<{ date: string; takenAt: number; playlists: number }>('POST', `${a(acct)}/backups/now`, {}),
+  backupDay: (acct: string, date: string) => call<BackupSnapshot>('GET', `${a(acct)}/backups/day/${date}`),
+  backupHistory: (acct: string, rk: string, title: string) => call<BackupHistory>('GET', `${a(acct)}/backups/history/${rk}?title=${encodeURIComponent(title)}`),
+  backupDeleted: (acct: string, id: string) => call<{ id: string; deletedAt: number; playlist: BackupSnapshot['playlists'][number] }>('GET', `${a(acct)}/backups/deleted/${id}`),
+  restoreBackup: (acct: string, from: BackupSource, into: 'replace' | 'new', opts: { targetId?: string; title?: string }) =>
+    call<RestoreResult>('POST', `${a(acct)}/backups/restore`, { from, into, ...opts }),
   addToPlaylist: (acct: string, id: string, ratingKeys: string[]) => call('POST', `${a(acct)}/playlists/${id}/items`, { ratingKeys }),
   removeFromPlaylist: (acct: string, id: string, playlistItemIDs: string[]) =>
     call('POST', `${a(acct)}/playlists/${id}/remove`, { playlistItemIDs }),

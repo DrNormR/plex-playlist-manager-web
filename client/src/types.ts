@@ -339,3 +339,24 @@ export interface OptimizeStatus {
   /** Requests in Plex's Background Processing list for it (or its show/season). */
   requests: { id: string; target: string; resolution?: string; whole: boolean; done: number; total: number; failed: string[] }[];
 }
+
+// ---- playlist backups
+export interface BackupEntry { rk: string; t: string; ty: string; y?: number; guid?: string }
+export interface BackupPlaylist { ratingKey: string; title: string; playlistType: string; smart: boolean; entries: BackupEntry[] }
+export interface BackupSnapshot { acctId: string; acctName: string; takenAt: number; playlists: BackupPlaylist[] }
+export interface BackupDeleted { id: string; deletedAt: number; title: string; ratingKey: string; smart: boolean; count: number }
+export interface BackupInfo {
+  days: { date: string; takenAt: number; playlists: number; items: number; broken?: boolean }[];
+  deleted: BackupDeleted[];
+  keepDays: number;
+  keepDeletedDays: number;
+  running: boolean;
+  lastOk?: number;
+  lastError?: string;
+}
+export interface BackupHistory {
+  versions: { date: string; takenAt: number; playlist: BackupPlaylist }[];
+  deleted: { id: string; deletedAt: number; playlist: BackupPlaylist }[];
+}
+export type BackupSource = { date: string; ratingKey: string } | { deletedId: string };
+export interface RestoreResult { ratingKey: string; title?: string; added: number; removed: number; count: number; missing: string[] }

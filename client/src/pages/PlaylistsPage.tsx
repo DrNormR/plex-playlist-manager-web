@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BackupsDialog } from '../components/BackupsDialog';
 import { api, errMsg } from '../api';
 import { useApp } from '../ctx';
 import { CastDialog, PlayBar } from '../components/PlayControls';
@@ -42,7 +43,7 @@ export function PlaylistsPage() {
   const [focus, setFocus] = useState<Item | null>(null);
   const openItem = useCallback((i: Item) => setFocus(i), []);
   const [loadingOpen, setLoadingOpen] = useState(false);
-  const [dialog, setDialog] = useState<null | { t: 'add' } | { t: 'new' } | { t: 'copyItems'; items: Item[] } | { t: 'copyLists'; ids: string[] } | { t: 'rename' } | { t: 'art' }>(null);
+  const [dialog, setDialog] = useState<null | { t: 'add' } | { t: 'new' } | { t: 'copyItems'; items: Item[] } | { t: 'copyLists'; ids: string[] } | { t: 'rename' } | { t: 'art' } | { t: 'backups' } | { t: 'history' }>(null);
 
   const loadLists = useCallback(async () => {
     try {
@@ -109,7 +110,7 @@ export function PlaylistsPage() {
 
   const deleteLists = async (ids: string[]) => {
     const names = ids.map((id) => lists?.find((l) => l.ratingKey === id)?.title).filter(Boolean);
-    if (!confirm(`Delete ${plural(ids.length, 'playlist')} from ${acct!.name}'s account?\n\n${names.slice(0, 15).join('\n')}${names.length > 15 ? '\n…' : ''}\n\nThis cannot be undone.`)) return;
+    if (!confirm(`Delete ${plural(ids.length, 'playlist')} from ${acct!.name}'s account?\n\n${names.slice(0, 15).join('\n')}${names.length > 15 ? '\n…' : ''}\n\nA copy is kept for 90 days: Backups… on the Playlists page brings it back.`)) return;
     const ok = await busy('Deleting playlists…', async () => {
       for (const id of ids) await api.deletePlaylist(acctId, id);
       return true;
@@ -147,7 +148,10 @@ export function PlaylistsPage() {
             </select>
             <button className="icon" onClick={loadLists} title="Reload playlists">↻</button>
           </div>
-          <button className="primary new-pl" onClick={() => confirmLeave() && setDialog({ t: 'new' })}>+ New playlist</button>
+          <div className="row-tools">
+            <button className="primary new-pl grow" onClick={() => confirmLeave() && setDialog({ t: 'new' })}>+ New playlist</button>
+            <button onClick={() => setDialog({ t: 'backups' })} title="Daily copies of your playlists, and ones deleted here">Backups…</button>
+          </div>
           {checked.size > 0 && (
             <div className="bulk">
               <span>{checked.size} checked</span>
@@ -208,6 +212,7 @@ export function PlaylistsPage() {
                 <button onClick={() => setDialog({ t: 'rename' })}>Rename</button>
                 <button onClick={() => setDialog({ t: 'art' })}>Artwork…</button>
                 <button onClick={() => setDialog({ t: 'copyLists', ids: [p.ratingKey] })}>Duplicate / copy to account…</button>
+                <button onClick={() => setDialog({ t: 'history' })} title="Earlier copies of this playlist">History…</button>
                 <button onClick={() => loadOpen(p.ratingKey)} title="Reload from Plex">↻</button>
                 <button className="danger" onClick={() => deleteLists([p.ratingKey])}>Delete</button>
               </div>
@@ -262,6 +267,20 @@ export function PlaylistsPage() {
               loadLists();
             }
             return !!ok;
+          }}
+        />
+      )}
+
+      {(dialog?.t === 'backups' || (dialog?.t === 'history' && p)) && (
+        <BackupsDialog
+          acctId={acctId}
+          focus={dialog.t === 'history' && p ? { ratingKey: p.ratingKey, title: p.title } : undefined}
+          onClose={() => setDialog(null)}
+          onRestored={async (rk) => {
+            setDialog(null);
+            await loadLists();
+            if (rk === openId) await loadOpen(rk);
+            else openList(rk);
           }}
         />
       )}

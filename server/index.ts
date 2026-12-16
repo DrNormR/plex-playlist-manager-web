@@ -16,6 +16,7 @@ import { registerActivityRoutes } from './activity.js';
 import { registerDownloadRoutes } from './downloads.js';
 import { registerOptimizeRoutes } from './optimize.js';
 import { registerPlaybackRoutes } from './playback.js';
+import { registerBackupRoutes, saveBeforeDelete, startBackups } from './backups.js';
 
 const PORT = Number(process.env.PORT || 8080);
 const APP_PASSWORD = process.env.APP_PASSWORD || '';
@@ -317,6 +318,12 @@ acctRouter.put('/playlists/:id', async (req, res) => {
 });
 
 acctRouter.delete('/playlists/:id', async (req, res) => {
+  // Keep a copy first, so a deleted playlist can be brought back (Playlists → Backups).
+  try {
+    await saveBeforeDelete(pms(res), String((req.params as Record<string, string>).acct), req.params.id);
+  } catch (e) {
+    if (!(e instanceof PlexError && e.status === 404)) throw new PlexError(500, `Couldn't save a copy of the playlist first, so it was not deleted: ${e instanceof Error ? e.message : e}`);
+  }
   await pms(res).del(`/playlists/${req.params.id}`);
   res.json({ ok: true });
 });
@@ -625,6 +632,7 @@ registerActivityRoutes(acctRouter, pms, libPms, (req) => findAccount(String((req
 registerPlaybackRoutes(acctRouter, pms, (req) => findAccount(String((req.params as Record<string, string>).acct)), () => cfg.serverUrl);
 registerDownloadRoutes(acctRouter, (req) => findAccount(String((req.params as Record<string, string>).acct)));
 registerOptimizeRoutes(acctRouter, libPms);
+registerBackupRoutes(acctRouter, pms, (req) => findAccount(String((req.params as Record<string, string>).acct)));
 
 // --- artwork (posters/thumbnails and background art) for titles, collections and playlists
 
@@ -730,6 +738,8 @@ startAutoDates(
   },
   Number(process.env.AUTO_DATES_MINUTES) || 30,
 );
+
+startBackups(cfg, (a) => (cfg.serverUrl ? new Pms(cfg.serverUrl, a.serverToken) : undefined));
 
 app.listen(PORT, () => {
   console.log(`Plex Manager listening on http://localhost:${PORT}`);

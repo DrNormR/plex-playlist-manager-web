@@ -97,3 +97,16 @@ test('coverage: all, some or none of the ticked titles in a playlist', () => {
   assert.equal(coverage(p, [it('b')]).state, 'none');
   assert.equal(coverage(p, [it('show', { type: 'show' })]).state, 'all'); // a show counts by its episodes
 });
+
+// ---- playlist backups
+import { diffCopy, diffLabel } from './components/backupDiff.ts';
+
+test('diffCopy: gone, added, reordered and duplicates', () => {
+  assert.deepEqual(diffCopy(['a', 'b', 'c'], ['a', 'b', 'c']), { back: [], extra: [], reordered: false, same: true });
+  const d = diffCopy(['a', 'b', 'c'], ['a', 'x', 'c', 'y']);
+  assert.deepEqual([d.back, d.extra], [[1], [1, 3]]);
+  assert.equal(diffLabel(d), '1 gone since · 2 added since');
+  assert.equal(diffLabel(diffCopy(['a', 'b'], ['b', 'a'])), 'different order');
+  // A title twice in the copy but once now: one copy is "gone".
+  assert.deepEqual(diffCopy(['a', 'a', 'b'], ['a', 'b']).back, [1]);
+});
