@@ -548,3 +548,16 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .bk-actions .new-name { width: 100%; }
 .tag.warn { background: rgba(229, 160, 13, .2); color: #e5a00d; }
 .bk-copy h3 { text-transform: none; letter-spacing: 0; font-size: 18px; opacity: 1; }
+/* ---- problem files */
+.problems .pf-summary { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; }
+.problems .pf-filters { gap: 10px; margin-bottom: 6px; }
+.problems .pf-filters .filter { flex: 1; }
+.pf-list { border-top: 1px solid var(--line); margin-bottom: 70px; }
+.pf-row { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); cursor: pointer; min-width: 0; }
+.pf-row.on { background: rgba(229, 160, 13, .08); }
+.pf-ep { padding-left: 56px; font-size: 13px; }
+.pf-twist { width: 22px; padding: 0; }
+.pf-len { width: 70px; text-align: right; }
+.pf-lib { width: 130px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag.ok { background: rgba(80, 180, 100, .18); color: #7fd492; }
+.pf-action { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; }

@@ -10,8 +10,9 @@ import { AccountsPage } from './pages/AccountsPage';
 import { RecentPage } from './pages/RecentPage';
 import { StatsPage } from './pages/StatsPage';
 import { DownloadsPage } from './pages/DownloadsPage';
+import { ProblemsPage } from './pages/ProblemsPage';
 
-type Tab = 'recent' | 'library' | 'playlists' | 'collections' | 'search' | 'stats' | 'downloads' | 'accounts';
+type Tab = 'recent' | 'library' | 'playlists' | 'collections' | 'search' | 'stats' | 'problems' | 'downloads' | 'accounts';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'recent', label: 'Recent' },
   { id: 'library', label: 'Library' },
@@ -19,6 +20,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'collections', label: 'Collections' },
   { id: 'search', label: 'Search' },
   { id: 'stats', label: 'Stats' },
+  { id: 'problems', label: 'Problem files' },
   { id: 'downloads', label: 'Downloads' },
   { id: 'accounts', label: 'Accounts' },
 ];
@@ -179,7 +181,7 @@ export function App() {
             <span className="logo">≡</span> Plex Manager
           </div>
           <nav>
-            {TABS.map((t) => (
+            {TABS.filter((t) => t.id !== 'problems' || acct?.admin || (accounts ?? []).some((a) => a.admin)).map((t) => (
               <button
                 key={t.id}
                 className={shownTab === t.id ? 'on' : ''}
@@ -215,6 +217,7 @@ export function App() {
           {shownTab === 'search' && acct && <SearchPage key={acct.id} />}
           {shownTab === 'recent' && acct && <RecentPage key={acct.id} />}
           {shownTab === 'stats' && acct && <StatsPage key={acct.id} />}
+          {shownTab === 'problems' && acct && <ProblemsPage key={acct.id} />}
           {shownTab === 'downloads' && acct && <DownloadsPage key={acct.id} />}
           {shownTab === 'accounts' && <AccountsPage onSelect={selectAccount} />}
         </div>

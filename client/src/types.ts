@@ -360,3 +360,19 @@ export interface BackupHistory {
 }
 export type BackupSource = { date: string; ratingKey: string } | { deletedId: string };
 export interface RestoreResult { ratingKey: string; title?: string; added: number; removed: number; count: number; missing: string[] }
+
+// ---- problem files
+export interface ProblemTitle {
+  rk: string; type: 'movie' | 'episode'; title: string; year?: number; library: string; sectionId: string;
+  show?: string; showKey?: string; seasonKey?: string; season?: number; episode?: number;
+  res: string; tenBit: boolean; duration?: number; watched: boolean; optimized: boolean;
+}
+export interface ProblemScan {
+  scannedAt: number;
+  items: ProblemTitle[];
+  libraries: { id: string; title: string; type: string }[];
+  queued: string[];
+  scanning: boolean;
+  progress: string;
+  error?: string;
+}

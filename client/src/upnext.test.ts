@@ -110,3 +110,19 @@ test('diffCopy: gone, added, reordered and duplicates', () => {
   // A title twice in the copy but once now: one copy is "gone".
   assert.deepEqual(diffCopy(['a', 'a', 'b'], ['a', 'b']).back, [1]);
 });
+
+// ---- problem files
+import { estimate, groupProblems, stateOf } from './components/problemGroups.ts';
+
+test('problem files: grouping, state and estimate', () => {
+  const t = (rk: string, o: Record<string, unknown> = {}) => ({ rk, type: 'movie', title: rk, library: 'L', sectionId: '1', res: '1080', tenBit: true, watched: false, optimized: false, duration: 3_600_000, ...o }) as any;
+  const items = [t('Zed'), t('e2', { type: 'episode', show: 'The Show', showKey: 's', seasonKey: 'ss', season: 1, episode: 2 }), t('e1', { type: 'episode', show: 'The Show', showKey: 's', seasonKey: 'ss', season: 1, episode: 1 }), t('Alpha', { res: '4k' })];
+  const rows = groupProblems(items);
+  assert.deepEqual(rows.map((r) => (r.kind === 'movie' ? r.t.rk : r.show)), ['Alpha', 'The Show', 'Zed']);
+  assert.deepEqual((rows[1] as any).eps.map((e: any) => e.rk), ['e1', 'e2']);
+  assert.equal(stateOf(items[1], new Set(['s'])), 'queued');
+  assert.equal(stateOf(t('x', { optimized: true }), new Set()), 'optimized');
+  const e = estimate([t('a', { res: '4k' }), t('b')], 'tv');
+  assert.equal(Math.round(e.hours * 100) / 100, 1.29); // 1 h + 1/3.5 h
+  assert.equal(e.gb, 7.2); // 2 h at 8 Mbit/s
+});

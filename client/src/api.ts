@@ -1,4 +1,4 @@
-import type { BackupHistory, BackupInfo, BackupSnapshot, BackupSource, RestoreResult, OptimizeStatus, DownloadJob, DownloadQuality, CastTarget, PlayInfo, FolderPage, LibraryCompletion, RecentLibrary, StatsData, WatchedItem, AutoDateRule, DateOptions, DatePlan, Account, ArtKind, ArtOption, FullItem, MatchResult, WebImage, Collection, HomeUser, IndexedPlaylist, Item, ItemDetails, Library, LibraryPageResult, Playlist, SearchHub } from './types';
+import type { ProblemScan, BackupHistory, BackupInfo, BackupSnapshot, BackupSource, RestoreResult, OptimizeStatus, DownloadJob, DownloadQuality, CastTarget, PlayInfo, FolderPage, LibraryCompletion, RecentLibrary, StatsData, WatchedItem, AutoDateRule, DateOptions, DatePlan, Account, ArtKind, ArtOption, FullItem, MatchResult, WebImage, Collection, HomeUser, IndexedPlaylist, Item, ItemDetails, Library, LibraryPageResult, Playlist, SearchHub } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -118,6 +118,10 @@ export const api = {
   optimize: (acct: string, rk: string, target: 'tv' | 'mobile' | 'original', unwatched = false) =>
     call('POST', `${a(acct)}/optimize`, { ratingKey: rk, target, unwatched }),
   cancelOptimize: (acct: string, id: string) => call('DELETE', `${a(acct)}/optimize/request/${id}`),
+  optimizeMany: (acct: string, rks: string[], target: 'tv' | 'mobile' | 'original') =>
+    call<{ requested: number; failed: string[] }>('POST', `${a(acct)}/optimize/bulk`, { ratingKeys: rks, target }),
+  problemFiles: (acct: string) => call<ProblemScan>('GET', `${a(acct)}/problem-files`),
+  rescanProblemFiles: (acct: string) => call('POST', `${a(acct)}/problem-files/scan`, {}),
   downloads: (acct: string) => call<DownloadJob[]>('GET', `${a(acct)}/downloads`),
   addDownloads: (acct: string, quality: DownloadQuality, items: (Partial<Item> & { mediaId?: string })[]) =>
     call<{ added: number }>('POST', `${a(acct)}/downloads`, { quality, items }),

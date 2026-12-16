@@ -16,6 +16,7 @@ import { registerActivityRoutes } from './activity.js';
 import { registerDownloadRoutes } from './downloads.js';
 import { registerOptimizeRoutes } from './optimize.js';
 import { registerPlaybackRoutes } from './playback.js';
+import { registerProblemRoutes } from './problems.js';
 import { registerBackupRoutes, saveBeforeDelete, startBackups } from './backups.js';
 
 const PORT = Number(process.env.PORT || 8080);
@@ -632,6 +633,7 @@ registerActivityRoutes(acctRouter, pms, libPms, (req) => findAccount(String((req
 registerPlaybackRoutes(acctRouter, pms, (req) => findAccount(String((req.params as Record<string, string>).acct)), () => cfg.serverUrl);
 registerDownloadRoutes(acctRouter, (req) => findAccount(String((req.params as Record<string, string>).acct)));
 registerOptimizeRoutes(acctRouter, libPms);
+registerProblemRoutes(acctRouter, libPms);
 registerBackupRoutes(acctRouter, pms, (req) => findAccount(String((req.params as Record<string, string>).acct)));
 
 // --- artwork (posters/thumbnails and background art) for titles, collections and playlists
