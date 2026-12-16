@@ -11,6 +11,7 @@
   --sel-line: #e5a00d66;
   --danger: #e5534b;
   --ok: #57ab5a;
+  --last: #4aa3ff;
   --radius: 6px;
   color-scheme: dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -439,6 +440,21 @@ textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1p
 .row .title-link:hover { color: var(--accent); text-decoration: underline; }
 .row .thumb-link { cursor: pointer; line-height: 0; }
 .row.open { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* where the play bar's Resume (yellow) and After last watched (blue) would start */
+.row.mark-resume { box-shadow: inset 0 0 0 2px var(--accent); }
+.row.mark-last { box-shadow: inset 0 0 0 2px var(--last); }
+.row.mark-resume.mark-last { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--last); }
+.row.open.mark-resume { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
+.row.open.mark-last { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--last); }
+.row.open.mark-resume.mark-last { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--last); }
+.row .title.marked { display: flex; align-items: center; gap: 0; min-width: 0; }
+.row .title.marked .title-link, .row .title.marked .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .title .t { overflow: hidden; text-overflow: ellipsis; }
+.rp { flex: none; margin-left: 8px; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 17px; font-weight: 600; white-space: nowrap; }
+.rp-resume { background: var(--accent); color: var(--accent-text); }
+.rp-last { background: var(--last); color: #04121f; }
+.play-bar .pb-last:not(:disabled) { border-color: var(--last); box-shadow: inset 3px 0 0 var(--last); }
 .panel-close { display: flex; justify-content: flex-end; padding: 4px 6px 0; }
 
 /* up next (single titles) */

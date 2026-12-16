@@ -198,6 +198,7 @@ export function PlaylistsPage() {
             onCopySelected={(items) => setDialog({ t: 'copyItems', items })}
             onOpenItem={openItem}
             openKey={focus?.ratingKey}
+            onWatchedChanged={() => loadOpen(p.ratingKey)}
             onPlayFrom={(it) => {
               const n = open.items.findIndex((x) => x.playlistItemID === it.playlistItemID);
               if (n >= 0) setPlaying({ queue: open.items, index: n, offset: open.items[n].viewOffset ?? 0, title: p.title });

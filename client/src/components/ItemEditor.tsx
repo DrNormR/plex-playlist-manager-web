@@ -10,6 +10,11 @@ import { SORTS, fmtDuration, plural, sortItems, TYPE_LABEL, type SortKey } from 
 import { Thumb } from './Thumb';
 import { useApp } from '../ctx';
 import { api } from '../api';
+import { afterLastWatched, firstUnfinished } from '../resume';
+import { fmtClock } from '../util';
+
+/** Where the play bar's Resume / After last watched would start (offset in ms). */
+type Mark = { resume?: number; last?: number };
 
 interface Props {
   mode: 'playlist' | 'collection';
@@ -27,6 +32,8 @@ interface Props {
   onOpenItem?: (item: Item) => void;
   /** ratingKey of the item whose details are open, to highlight it. */
   openKey?: string;
+  /** After Mark watched / unwatched: fetch the list again, so the play bar and its row outlines move. */
+  onWatchedChanged?: () => void;
   header?: ReactNode;
 }
 
@@ -35,7 +42,7 @@ interface Snapshot {
   removed: Item[];
 }
 
-export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onApply, onAddClick, onCopySelected, onPlayFrom, onOpenItem, openKey, header }: Props) {
+export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onApply, onAddClick, onCopySelected, onPlayFrom, onOpenItem, openKey, onWatchedChanged, header }: Props) {
   const { setDirty, notify, busy } = useApp();
   const keyOf = useCallback((i: Item) => (mode === 'playlist' ? i.playlistItemID! : i.ratingKey), [mode]);
 
@@ -48,6 +55,19 @@ export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onAp
   const [dragId, setDragId] = useState<string | null>(null);
   const [posInput, setPosInput] = useState('');
   const baseOrder = useRef(items.map(keyOf).join('|'));
+  // Same rules as the play bar's buttons, on the saved order, so the outlines match them.
+  const marks = useMemo(() => {
+    const m = new Map<string, Mark>();
+    if (mode !== 'playlist') return m;
+    const r = firstUnfinished(items);
+    const l = afterLastWatched(items);
+    if (r) m.set(keyOf(items[r.index]), { resume: r.offset });
+    if (l) {
+      const k = keyOf(items[l.index]);
+      m.set(k, { ...m.get(k), last: l.offset });
+    }
+    return m;
+  }, [items, mode, keyOf]);
 
   const dirty = removed.length > 0 || draft.map(keyOf).join('|') !== baseOrder.current;
   const dirtyRef = useRef(dirty);
@@ -186,6 +206,7 @@ export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onAp
     setDraft(patch);
     setHistory((h) => h.map((snap) => ({ ...snap, draft: patch(snap.draft) })));
     notify(`Marked ${keys.length} ${keys.length === 1 ? 'item' : 'items'} ${watched ? 'watched' : 'unwatched'}`, 'ok');
+    onWatchedChanged?.();
   };
   const sortSelectionOnly = (k: SortKey) => {
     // Sort just the selected rows, keeping them in the slots they occupy.
@@ -379,6 +400,7 @@ export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onAp
                 onCheck={toggleCheck}
                 onOpen={onOpenItem}
                 open={!!openKey && openKey === i.ratingKey}
+                mark={marks.get(keyOf(i))}
               />
             ))}
           </SortableContext>
@@ -415,7 +437,7 @@ export function ItemEditor({ mode, acctId, items, readOnly, readOnlyReason, onAp
   );
 }
 
-const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost, onClick, onCheck, onOpen, open }: {
+const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost, onClick, onCheck, onOpen, open, mark }: {
   id: string;
   item: Item;
   pos: number;
@@ -427,6 +449,7 @@ const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost,
   onCheck: (key: string) => void;
   onOpen?: (item: Item) => void;
   open?: boolean;
+  mark?: Mark;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: !canDrag });
   const style = { transform: CSS.Translate.toString(transform), transition };
@@ -434,7 +457,7 @@ const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost,
     <div
       ref={setNodeRef}
       style={style}
-      className={`row ${selected ? 'selected' : ''} ${open ? 'open' : ''} ${isDragging || ghost ? 'dragging' : ''}`}
+      className={`row ${selected ? 'selected' : ''} ${open ? 'open' : ''} ${isDragging || ghost ? 'dragging' : ''} ${mark?.resume !== undefined ? 'mark-resume' : ''} ${mark?.last !== undefined ? 'mark-last' : ''}`}
       onClick={(e) => onClick(e, id)}
       role="option"
       aria-selected={selected}
@@ -447,15 +470,21 @@ const Row = memo(function Row({ id, item, pos, acctId, selected, canDrag, ghost,
       <span className={onOpen ? 'thumb-link' : ''} onClick={onOpen ? (e) => (e.stopPropagation(), onOpen(item)) : undefined} title={onOpen ? 'Show details' : undefined}>
         <Thumb acct={acctId} path={item.thumb} w={26} h={39} square={item.type === 'track' || item.type === 'album'} />
       </span>
-      <span className="title" title={item.displayTitle}>
+      <span className={`title ${mark ? 'marked' : ''}`} title={item.displayTitle}>
         {onOpen ? (
           <button className="title-link" onClick={(e) => (e.stopPropagation(), onOpen(item))} title="Show details, artwork and info">
             {item.displayTitle}
           </button>
         ) : (
-          item.displayTitle
+          <span className="t">{item.displayTitle}</span>
         )}
         {item.viewCount ? <span className="watched" title="Watched">✓</span> : null}
+        {mark?.resume !== undefined && (
+          <span className="rp rp-resume" title="▶ Resume starts here">▶ Resume{mark.resume ? ` at ${fmtClock(mark.resume)}` : ''}</span>
+        )}
+        {mark?.last !== undefined && (
+          <span className="rp rp-last" title="⏭ After last watched starts here">⏭ After last watched{mark.last ? ` at ${fmtClock(mark.last)}` : ''}</span>
+        )}
       </span>
       <span>{item.year ?? ''}</span>
       <span className="muted">{TYPE_LABEL[item.type] ?? item.type}</span>

@@ -37,6 +37,7 @@ export function PlayBar({ items, onPlay, onCast }: {
         ▶ Resume {resume ? <span className="pb-sub">{describe(items, resume)}</span> : <span className="pb-sub">all watched</span>}
       </button>
       <button
+        className="pb-last"
         disabled={!last}
         onClick={() => last && onPlay(last.index, last.offset)}
         title={last ? (last.why === 'last-in-progress' ? 'Pick up the item you watched most recently' : 'Play the item after the one you watched most recently') : 'Nothing watched yet, or the last one watched is the final item'}
