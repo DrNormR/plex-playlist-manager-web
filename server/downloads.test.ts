@@ -11,7 +11,7 @@ test('fileNameOf: episodes and movies, without characters Windows forbids', () =
   assert.equal(fileNameOf({ type: 'movie', title: 'What?', quality: '480' }), 'What (480p).mp4');
 });
 
-import { checkParts, parseIndex } from './downloads.ts';
+import { checkParts, firstSegment, parseIndex } from './downloads.ts';
 
 test('parseIndex: segments with their lengths', () => {
   const idx = '#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:2.919,\n00000.ts\n#EXTINF:3,\n00001.ts?x=1\n#EXT-X-ENDLIST\n';
@@ -25,4 +25,16 @@ test('checkParts: keeps recorded parts, stops at a missing or short one', () => 
   // part-0 shorter than recorded: nothing usable.
   assert.deepEqual(checkParts(parts, () => 10), { keep: [], seconds: 0 });
   assert.deepEqual(checkParts(parts, (f) => (f === 'part-0.ts' ? 1000 : null)), { keep: parts.slice(0, 1), seconds: 100 });
+});
+
+test('firstSegment: skips the stubs Plex lists before the point it carries on from', () => {
+  // Plex's real index for a 1397 s episode: 174 pieces of 8 s and one of 5 s, from 0:00.
+  const whole = [...Array(174).fill({ dur: 8 }), { dur: 5 }];
+  assert.equal(firstSegment(whole, 0, 1397), 0);
+  assert.equal(firstSegment(whole, 1168, 1397), 146);
+  assert.equal(firstSegment(whole, 1168), 146); // length unknown: Plex's usual whole index
+  // An index that lists only what is left starts at its first piece.
+  assert.equal(firstSegment(whole.slice(146), 1168, 1397), 0);
+  // Carrying on twice: the second run starts where both runs together reached.
+  assert.equal(firstSegment(whole, 1168 + 200, 1397), 171);
 });

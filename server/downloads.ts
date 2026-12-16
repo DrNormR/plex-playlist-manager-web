@@ -138,6 +138,25 @@ export function checkParts(parts: Part[], sizeOf: (file: string) => number | nul
   return { keep, seconds: keep.reduce((n, p) => n + p.seconds, 0) };
 }
 
+/**
+ * Which piece of Plex's index to start at when carrying on from `done` seconds. Plex lists the
+ * whole title from 0:00 even when asked to start part-way (the pieces before that come back as
+ * empty stubs), so skip to the first piece at or after `done`. If an index lists only what is
+ * left, start at its first piece. `totalSec`, the title's length, tells the two apart. Pure, for testing.
+ */
+export function firstSegment(segs: { dur: number }[], done: number, totalSec?: number) {
+  if (done <= 0) return 0;
+  const sum = segs.reduce((n, s) => n + s.dur, 0);
+  const whole = totalSec ? Math.abs(sum - totalSec) <= Math.abs(sum + done - totalSec) : true;
+  if (!whole) return 0;
+  let t = 0;
+  for (let i = 0; i < segs.length; i++) {
+    if (t >= done - 0.5) return i;
+    t += segs[i].dur;
+  }
+  return segs.length;
+}
+
 async function convert(j: DownloadJob, acct: Account, signal: AbortSignal) {
   const cfg = getConfig();
   const S = cfg.serverUrl;
@@ -213,8 +232,10 @@ async function convert(j: DownloadJob, acct: Account, signal: AbortSignal) {
     if (!sub) throw new Error('Plex did not start converting');
     const indexUrl = `${S}/video/:/transcode/universal/${sub.trim()}`;
     const index = await (await get(`${indexUrl}${indexUrl.includes('?') ? '&' : '?'}X-Plex-Token=${T}`, 60_000)).text();
-    const segs = parseIndex(index);
-    if (!segs.length && !done) throw new Error('Plex sent an empty playlist');
+    const all = parseIndex(index);
+    if (!all.length && !done) throw new Error('Plex sent an empty playlist');
+    const lengthMs = Number(m.duration ?? j.duration) || 0;
+    const segs = all.slice(firstSegment(all, done, lengthMs ? lengthMs / 1000 : undefined));
     const base = indexUrl.replace(/[^/]*$/, '').replace(/\?.*$/, '');
     const total = done + segs.reduce((n, x) => n + x.dur, 0);
 
