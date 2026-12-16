@@ -126,3 +126,8 @@ test('problem files: grouping, state and estimate', () => {
   assert.equal(Math.round(e.hours * 100) / 100, 1.29); // 1 h + 1/3.5 h
   assert.equal(e.gb, 7.2); // 2 h at 8 Mbit/s
 });
+
+test('timeLeft counts only this run when a download carried on', () => {
+  // 40% done before the restart, 50% now, 60 s into this run: 10% per minute, 5 min to go.
+  assert.equal(Math.round(timeLeft(1, 0.5, 60_001, 0.4)!), 300_000);
+});

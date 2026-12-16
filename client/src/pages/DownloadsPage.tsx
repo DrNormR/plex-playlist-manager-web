@@ -166,7 +166,8 @@ export function DownloadsPage({ offline }: { offline?: boolean }) {
                     <span className={j.state === 'failed' ? 'err-text' : ''}>
                       {STATE[j.state]}
                       {j.state === 'converting' ? ` ${Math.floor(j.progress * 100)}%` : ''}
-                      {j.state === 'converting' && timeLeft(j.startedAt, j.progress) !== null ? ` · ${fmtLeft(timeLeft(j.startedAt, j.progress))}` : ''}
+                      {j.state === 'converting' && timeLeft(j.startedAt, j.progress, Date.now(), j.progressAtStart) !== null ? ` · ${fmtLeft(timeLeft(j.startedAt, j.progress, Date.now(), j.progressAtStart))}` : ''}
+                      {j.state === 'converting' && (j.progressAtStart ?? 0) > 0 ? ' · carried on after a restart' : ''}
                       {j.state === 'queued' && ahead(j) ? ` (${ahead(j)} ahead)` : ''}
                     </span>
                     {j.error ? `: ${j.error}` : ''}

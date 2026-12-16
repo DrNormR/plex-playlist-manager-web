@@ -85,11 +85,13 @@ export function plural(n: number, word: string) {
  * Time left (ms) for something that started at `startedAt` and is `progress` (0..1) done, at the
  * pace so far. Null until there's enough to go on (the first moments are slow and misleading).
  */
-export function timeLeft(startedAt: number | undefined, progress: number, now = Date.now()) {
-  if (!startedAt || progress < 0.03 || progress >= 1) return null;
+export function timeLeft(startedAt: number | undefined, progress: number, now = Date.now(), from = 0) {
+  // `from`: progress when this run started (a conversion that carried on after a restart).
+  const run = progress - from;
+  if (!startedAt || run < 0.03 || progress >= 1) return null;
   const spent = now - startedAt;
   if (spent < 8000) return null;
-  return (spent / progress) * (1 - progress);
+  return (spent / run) * (1 - progress);
 }
 
 /** "about 3 min left", "less than a minute left", "about 1 h 5 min left". */

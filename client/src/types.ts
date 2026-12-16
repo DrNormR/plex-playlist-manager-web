@@ -326,6 +326,7 @@ export interface DownloadJob {
   state: 'queued' | 'converting' | 'packing' | 'ready' | 'failed';
   progress: number;
   startedAt?: number;
+  progressAtStart?: number;
   error?: string;
   size?: number;
   createdAt: number;

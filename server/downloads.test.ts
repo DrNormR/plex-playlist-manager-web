@@ -10,3 +10,19 @@ test('fileNameOf: episodes and movies, without characters Windows forbids', () =
   assert.equal(fileNameOf({ type: 'movie', title: 'Alien: Covenant', year: 2017, quality: '1080' }), 'Alien Covenant (2017) (1080p).mp4');
   assert.equal(fileNameOf({ type: 'movie', title: 'What?', quality: '480' }), 'What (480p).mp4');
 });
+
+import { checkParts, parseIndex } from './downloads.ts';
+
+test('parseIndex: segments with their lengths', () => {
+  const idx = '#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:2.919,\n00000.ts\n#EXTINF:3,\n00001.ts?x=1\n#EXT-X-ENDLIST\n';
+  assert.deepEqual(parseIndex(idx), [{ uri: '00000.ts', dur: 2.919 }, { uri: '00001.ts?x=1', dur: 3 }]);
+});
+
+test('checkParts: keeps recorded parts, stops at a missing or short one', () => {
+  const parts = [{ file: 'part-0.ts', seconds: 100, bytes: 1000 }, { file: 'part-1.ts', seconds: 50, bytes: 500 }, { file: 'part-2.ts', seconds: 0, bytes: 0 }];
+  // part-1 has extra bytes from a piece cut off mid-write: kept (trimmed by the caller).
+  assert.deepEqual(checkParts(parts, (f) => ({ 'part-0.ts': 1000, 'part-1.ts': 900, 'part-2.ts': 0 })[f] ?? null), { keep: parts.slice(0, 2), seconds: 150 });
+  // part-0 shorter than recorded: nothing usable.
+  assert.deepEqual(checkParts(parts, () => 10), { keep: [], seconds: 0 });
+  assert.deepEqual(checkParts(parts, (f) => (f === 'part-0.ts' ? 1000 : null)), { keep: parts.slice(0, 1), seconds: 100 });
+});
